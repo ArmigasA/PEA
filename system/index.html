@@ -16,7 +16,7 @@
         <a class="site-name" href="./"><img class="header-logo" src="portal-educativo.png" alt="">Portal Educativo Armiguense</a>
         <nav class="nav" aria-label="Administración de perfil">
           <a href="perfil/">SOBRE MI</a><a href="funciones/">FUNCIONES+</a><a href="system/" aria-current="page">SYSTEM</a><a href="configuracion/">CONFIGURACIÓN</a>
-          <button id="system-signout" type="button">CERRAR SESIÓN</button>
+          <button id="system-signout" class="system-signout" type="button"><span aria-hidden="true">↪</span> CERRAR SESIÓN</button><span id="system-signout-status" class="system-signout-status" role="status" aria-live="polite"></span>
         </nav>
       </div>
     </div>
@@ -33,10 +33,12 @@
         <span class="system-security-mark">ACCESO VERIFICADO</span>
       </section>
       <nav class="system-tabs" aria-label="Herramientas SYSTEM">
-        <button type="button" data-system-panel="votes" aria-selected="true">VOTACIONES</button>
+          <button type="button" data-system-panel="votes" aria-selected="true">VOTACIONES</button>
         <button type="button" data-system-panel="users" aria-selected="false">USUARIOS Y RANGOS</button>
         <button type="button" data-system-panel="editor" aria-selected="false">EDITOR DE PÁGINAS</button>
+          <button type="button" data-system-panel="notifications" aria-selected="false">NOTIFICACIONES</button>
         <button type="button" data-system-panel="audit" aria-selected="false">REGISTRO DE ACTIVIDAD</button>
+        <button type="button" data-system-panel="security" aria-selected="false">CENTRO DE SEGURIDAD</button>
       </nav>
 
       <section class="system-panel" id="system-votes">
@@ -74,15 +76,28 @@
         <p id="editor-status" role="status" aria-live="polite"></p><iframe id="editor-preview" title="Vista previa del contenido editado" sandbox="allow-same-origin" hidden></iframe>
       </section>
 
+      <section class="system-panel" id="system-notifications" hidden>
+        <div class="system-panel-heading"><div><span class="system-kicker">COMUNICACIÓN DEL PORTAL</span><h2>Notificaciones publicadas</h2></div><span class="system-readonly">AVISOS INMUTABLES</span></div>
+        <p>Al publicar cambios en Términos y Condiciones, Políticas de Privacidad o U. Actualización desde el Editor, SYSTEM genera un aviso visible para las cuentas registradas.</p>
+        <div class="system-inline-controls"><button id="load-notifications" type="button">ACTUALIZAR AVISOS</button></div>
+        <div id="system-notification-results" aria-live="polite"><p class="system-empty">Carga los avisos publicados.</p></div>
+      </section>
+
       <section class="system-panel" id="system-audit" hidden>
         <div class="system-panel-heading"><div><span class="system-kicker">TRAZABILIDAD</span><h2>Registro de actividad</h2></div><span class="system-readonly">SOLO EQUIPO</span></div>
         <p>Historial de publicaciones, consultas de votos y cambios de rango realizados desde SYSTEM.</p>
         <div class="system-inline-controls"><button id="load-audit" type="button">ACTUALIZAR REGISTRO</button><button id="export-audit" class="secondary-system-button" type="button" disabled>DESCARGAR REGISTRO CSV</button></div>
         <div id="audit-results" aria-live="polite"><p class="system-empty">Carga el registro para ver acciones recientes.</p></div>
       </section>
+      <section class="system-panel" id="system-security" hidden>
+        <div class="system-panel-heading"><div><span class="system-kicker">DIAGNÓSTICO LOCAL</span><h2>Centro de seguridad</h2></div><span class="system-readonly">SOLO LECTURA + AUDITORÍA</span></div>
+        <p>Comprueba el estado de la sesión de este navegador y registra la revisión. Las reglas publicadas y la aplicación forzosa de App Check deben verificarse desde Firebase Console.</p>
+        <div class="system-inline-controls"><button id="run-security-check" type="button">REVISAR SEGURIDAD DEL NAVEGADOR</button></div>
+        <div id="security-results" class="system-feedback" aria-live="polite"><p>Ejecuta la revisión para ver el estado.</p></div>
+        <p id="security-status" class="system-feedback" role="status" aria-live="polite"></p>
+      </section>
     </div>
   </main>
   <script src="site.js" defer></script><script type="module" src="auth-session.js"></script><script type="module" src="system.js"></script><script type="module" src="visual-effects.js"></script>
 </body>
 </html>
-

@@ -1,10 +1,14 @@
 # Firebase en el PEA
 
-La app usa Firebase Authentication y Cloud Firestore. Las fotos se comprimen en el navegador y se guardan en Firestore; Firebase Storage no es necesario.
+La app usa Firebase Authentication y Cloud Firestore. Las fotos se comprimen en el navegador y se guardan en Firestore; Firebase Storage no es necesario. Las reglas deben publicarse desde `firestore.rules` después de cada cambio; este cliente no publica reglas.
 
 ## Firestore
 
-Crea la base Standard en modo de producción y publica `firestore.rules` desde **Firestore → Rules**. Las reglas cubren perfiles privados/públicos, imágenes comprimidas en subdocumentos, tokens privados de notificaciones y las invitaciones adulto-estudiante.
+Crea la base Standard en modo de producción y publica `firestore.rules` desde **Firestore → Rules**. Las reglas cubren perfiles privados/públicos, imágenes comprimidas en subdocumentos, tokens privados de notificaciones y las invitaciones adulto-estudiante. El acceso SYSTEM se valida por UID fijo en reglas; los campos del perfil público no otorgan permisos administrativos. El rango de cuenta `Padre` ya está admitido.
+
+### App Check
+
+`firebase-config.js` ya inicializa App Check si se completa `appCheckSiteKey`. En Firebase/Google Cloud crea y registra una clave web de reCAPTCHA Enterprise para el dominio publicado, pega únicamente su **clave pública de sitio** en esa variable y publica los cambios. Primero revisa las métricas de App Check; después activa la aplicación forzosa para Firestore (y los servicios usados) desde Firebase Console. App Check aún no está activo hasta completar esos pasos. No agregues una clave secreta al repositorio. Para pruebas locales, sigue la guía oficial del proveedor Debug y no publiques ese token.
 
 ## Notificaciones
 
@@ -18,7 +22,7 @@ La preferencia de idioma (español, inglés o portugués) se guarda en `users/{u
 
 ## Vinculación adulto-estudiante
 
-Cada cuenta debe completar el perfil con el rango correspondiente. El estudiante crea un código aleatorio de un solo uso y lo comparte en privado. El adulto lo canjea con una cuenta que tenga correo verificado y rango Adulto; las reglas exigen correos distintos y rango Estudiante para la otra cuenta. Cualquiera de las dos cuentas puede desvincularse.
+Cada cuenta debe completar el perfil con el rango correspondiente. El estudiante crea un código aleatorio de un solo uso y lo comparte en privado. La invitación y un bloqueo por estudiante se escriben juntos; Firestore Rules impide crear otra relación mientras la primera exista. El adulto la canjea con correo verificado y rango Padre, Adulto o Equipo de Desarrollo; las reglas exigen un correo distinto y rango Estudiante para la otra cuenta. Cualquiera de las dos cuentas puede desvincularse, eliminando en un mismo lote el vínculo y su bloqueo. Las invitaciones antiguas sin bloqueo se mantienen legibles para permitir su cancelación.
 
 La verificación de correo comprueba acceso a esa dirección, no edad ni identidad legal. La vinculación no sustituye la supervisión de un adulto ni controles parentales del dispositivo.
 
@@ -28,16 +32,18 @@ Cada documento de Firestore admite hasta 1 MiB. Las imágenes se reducen a un m�
 
 ## Acceso de desarrollador
 
-El UID autorizado para el rango Equipo de Desarrollo se valida en profile.js y en las reglas de Firestore. Los nombres ADMIN, AD y Desarrollador quedan reservados por Rules. La contraseña no se guarda en el código: el panel vuelve a autenticar la cuenta mediante Firebase Authentication. Por eso, el texto ingresado debe coincidir con la contraseña actual de esa cuenta; el sitio no contiene ni compara una clave fija llamada `SystemAccess`. La cuenta autorizada debe tener proveedor Correo/Contraseña. La insignia se muestra solo para ese UID con el rango autorizado.
+El UID autorizado para el rango Equipo de Desarrollo se valida en profile.js y en las reglas de Firestore. Los nombres ADMIN, AD y Desarrollador quedan reservados por Rules. La contraseña no se guarda en el código: el panel vuelve a autenticar la cuenta mediante Firebase Authentication. Por eso, el texto ingresado debe coincidir con la contraseña actual de esa cuenta; el sitio no contiene ni compara una clave fija llamada `SystemAccess`. La cuenta autorizada debe tener proveedor Correo/Contraseña. La insignia se muestra solo para ese UID con el rango autorizado; en ese perfil puede habilitarse una insignia GOB complementaria.
 
 ## Votos privados y acceso SYSTEM
 
 El portal usa Authentication Anónima para que visitantes puedan enviar un voto sin crear una cuenta. En Firebase Console, abre **Authentication → Sign-in method** y habilita **Anonymous**. Los votos se guardan en `votes/{contentId}/ballots/{uid}` sin correo ni perfil público. Cada persona puede cambiar su voto; solo el Equipo de Desarrollo puede leer los documentos y consultar el resumen desde **Perfil → insignia (tres clics) → SYSTEM**. La interfaz muestra resultados agregados, nunca correos ni nombres de quienes votaron.
 
-SYSTEM incorpora cuatro herramientas: consulta y exportación de votos; búsqueda de perfiles por UID y asignación/revocación del rango GOB (con restauración del rango anterior); edición visual/HTML segura con importación de archivos, vista previa aislada, borradores locales y acceso a las 25 versiones más recientes por página; y registro interno de actividad exportable. No consulta datos privados de cuenta ni contraseñas.
+SYSTEM incorpora herramientas para consultar/exportar votos, buscar perfiles por UID y asignar/revocar el rango GOB, editar páginas de forma segura con historial de versiones, revisar el registro de actividad, consultar avisos publicados y verificar el estado local de sesión/App Check. Esa revisión no puede confirmar desde el cliente qué reglas están publicadas ni si Firebase fuerza App Check; ambos datos se comprueban en Firebase Console. Al guardar o restaurar desde SYSTEM las páginas Términos, Privacidad o U. Actualización, se añade un documento inmutable a `siteNotifications`; las cuentas registradas pueden verlo en la campana y en el registro de U. Actualización. Se conserva la preferencia de lectura en `users/{uid}.settings.notificationReadIds`.
 
 El editor guarda las publicaciones en `sitePages/{pageId}`, las copias previas en `sitePageRevisions/{pageId}/versions/{versionId}` y la auditoría en `systemAudit/{entryId}`. Revisa que los archivos HTML tengan cargado `page-content-runtime.js` para aplicar las publicaciones de Firestore. HTML y CSS pasan filtros en el navegador y el renderizador público vuelve a limpiar el HTML antes de insertarlo; no se admiten scripts desde el editor. El modo visual del editor es una herramienta básica para contenido; el modo HTML permite ajustes precisos.
 
-Las reglas de Firestore son la autoridad real de acceso: solo el UID inicial de desarrollo puede recibir el rango Equipo de Desarrollo, y las operaciones administrativas requieren ese rango. Las asignaciones GOB se hacen en lote, se vinculan a una copia privada del rango anterior en `adminRoles/{uid}`, y solo el Equipo de Desarrollo puede consultar ese registro. El historial y la auditoría son de solo lectura y escritura para el Equipo de Desarrollo y no pueden editarse ni borrarse desde el cliente. `firebase.json` apunta a `firestore.rules`; publica las reglas actualizadas antes de utilizar estas funciones. Las reglas de Firestore permiten al Equipo de Desarrollo operar el panel aunque la aplicación comprueba además el UID inicial para abrir SYSTEM.
+Las reglas de Firestore son la autoridad real de acceso: solo el UID inicial de desarrollo puede recibir el rango Equipo de Desarrollo, y las operaciones administrativas requieren ese rango. Las asignaciones GOB se hacen en lote, se vinculan a una copia privada del rango anterior en `adminRoles/{uid}`, y solo el Equipo de Desarrollo puede consultar ese registro. El historial y la auditoría son inmutables desde el cliente; los avisos publicados también son inmutables. `firebase.json` apunta a `firestore.rules`; publica las reglas actualizadas antes de utilizar estas funciones. Los avisos emergentes del navegador solo pueden mostrarse cuando el sitio está abierto y el usuario concedió permiso. El envío push con el sitio cerrado sigue dependiendo de un servicio confiable que envíe FCM.
+
+La descarga `.txt` de Configuración reúne los datos de perfil y cuenta que la propia persona puede consultar, preferencias, fechas disponibles de Authentication y datos aproximados del dispositivo de esa sesión. No incluye contraseñas, tokens de seguridad ni inventario de otros dispositivos: el portal no dispone de ese inventario en el cliente.
 
 La preferencia **Epilepsia · reducir movimiento** apaga nieve, partículas, GIF y animaciones del portal. También se respeta `prefers-reduced-motion` del dispositivo.

@@ -1,8 +1,75 @@
-import {db} from './firebase-config.js';
-import {doc,getDoc} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
-const page=document.body.dataset.cmsPage;if(!page)return;const main=document.querySelector('main');if(!main)return;
-function clean(html){const d=new DOMParser().parseFromString(`<main>${html}</main>`,'text/html'),allow=new Set('MAIN SECTION ARTICLE DIV P SPAN STRONG B EM I U H1 H2 H3 H4 UL OL LI BLOCKQUOTE HR BR A BUTTON IMG FIGURE FIGCAPTION TABLE THEAD TBODY TR TH TD'.split(' '));d.querySelectorAll('script,style,iframe,object,embed,form,input,textarea,select,svg,math,link,meta').forEach(e=>e.remove());for(const e of [...d.body.querySelectorAll('*')]){if(!allow.has(e.tagName)){e.replaceWith(...e.childNodes);continue}for(const a of [...e.attributes]){const n=a.name.toLowerCase();if(n.startsWith('on')||n==='style'||!['class','id','title','role','aria-label','aria-labelledby','href','target','rel','src','alt','type','data-action','data-target','data-href','data-vote','data-survey-id','data-news-vote','width','height','colspan','rowspan'].includes(n)){e.removeAttribute(a.name);continue}if(n==='href'||n==='src'){try{const u=new URL(a.value,location.href);if(n==='href'&&!['http:','https:','mailto:'].includes(u.protocol))e.removeAttribute(n);if(n==='src'&&!['http:','https:','data:'].includes(u.protocol))e.removeAttribute(n)}catch{e.removeAttribute(n)}}}if(e.tagName==='A'&&e.target==='_blank')e.rel='noopener noreferrer';if(e.tagName==='IMG'&&e.src.startsWith('data:')&&!/^data:image\/(png|jpeg|webp);base64,/i.test(e.src))e.remove()}return d.body.querySelector('main').innerHTML}
-function safeCss(value){return(value||'').replace(/@import[^;]*;?/gi,'').replace(/url\s*\([^)]*\)/gi,'').replace(/expression\s*\([^)]*\)/gi,'').replace(/behavior\s*:[^;}]*/gi,'').replace(/-moz-binding\s*:[^;}]*/gi,'').replace(/<\/?style/gi,'')}
-try{const snap=await getDoc(doc(db,'sitePages',page));if(snap.exists()){const data=snap.data();if(typeof data.mainHtml==='string'&&data.mainHtml.length<=650000){main.innerHTML=clean(data.mainHtml);if(data.customCss){const style=document.createElement('style');style.dataset.editorStyle='true';style.textContent=safeCss(data.customCss);document.head.append(style)}}} }catch(error){console.warn('SYSTEM page override could not load',error.code||error.message)}
-document.addEventListener('click',event=>{const control=event.target.closest('[data-action]');if(!control)return;const action=control.dataset.action;if(action==='toggle'){const target=document.querySelector(control.dataset.target||'');if(target)target.hidden=!target.hidden}else if(action==='navigate'){try{const url=new URL(control.dataset.href||'',location.href);if(['https:','http:'].includes(url.protocol)){if(url.origin!==location.origin&&!confirm('Este enlace te llevará fuera del Portal. ¿Deseas continuar?'))return;location.href=url.href}}catch{}}});
+import { db } from './firebase-config.js';
+import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
+const page = document.body.dataset.cmsPage;
+const main = document.querySelector('main');
+
+function clean(html) {
+  const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, 'text/html');
+  const allowed = new Set('MAIN SECTION ARTICLE DIV P SPAN STRONG B EM I U H1 H2 H3 H4 UL OL LI BLOCKQUOTE HR BR A BUTTON IMG FIGURE FIGCAPTION TABLE THEAD TBODY TR TH TD DETAILS SUMMARY'.split(' '));
+  parsed.querySelectorAll('script,style,iframe,object,embed,form,input,textarea,select,svg,math,link,meta,video,audio,source').forEach(node => node.remove());
+  [...parsed.body.querySelectorAll('*')].forEach(node => {
+    if (!allowed.has(node.tagName)) { node.replaceWith(...node.childNodes); return; }
+    [...node.attributes].forEach(attribute => {
+      const name = attribute.name.toLowerCase();
+      if (name.startsWith('on') || name === 'style' || !['class','id','title','role','aria-label','aria-labelledby','href','target','rel','src','alt','type','open','data-action','data-target','data-href','data-vote','data-survey-id','data-news-vote','width','height','colspan','rowspan'].includes(name)) { node.removeAttribute(attribute.name); return; }
+      if (name === 'href' || name === 'src') {
+        try {
+          const url = new URL(attribute.value, location.href);
+          if (name === 'href' && !['http:', 'https:', 'mailto:'].includes(url.protocol) && !attribute.value.startsWith('#')) node.removeAttribute(name);
+          if (name === 'src' && !['http:', 'https:', 'data:'].includes(url.protocol)) node.removeAttribute(name);
+        } catch { node.removeAttribute(name); }
+      }
+    });
+    if (node.tagName === 'A' && node.target === '_blank') node.rel = 'noopener noreferrer';
+    const src = node.tagName === 'IMG' ? node.getAttribute('src') || '' : '';
+    if (src.startsWith('data:') && !/^data:image\/(png|jpeg|webp);base64,/i.test(src)) node.remove();
+  });
+  return parsed.body.querySelector('main').innerHTML;
+}
+
+function safeCss(css) {
+  return (css || '')
+    .replace(/@import[^;]*;?/gi, '')
+    .replace(/url\s*\([^)]*\)/gi, '')
+    .replace(/expression\s*\([^)]*\)/gi, '')
+    .replace(/behavior\s*:[^;}]*/gi, '')
+    .replace(/-moz-binding\s*:[^;}]*/gi, '')
+    .replace(/<\/?style/gi, '');
+}
+
+if (page && main) {
+  try {
+    const snapshot = await getDoc(doc(db, 'sitePages', page));
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      if (typeof data.mainHtml === 'string' && data.mainHtml.length <= 650000) {
+        main.innerHTML = clean(data.mainHtml);
+        if (data.customCss) {
+          const style = document.createElement('style');
+          style.dataset.editorStyle = 'true';
+          style.textContent = safeCss(data.customCss);
+          document.head.append(style);
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('SYSTEM page override could not load', error.code || error.message);
+  }
+  document.dispatchEvent(new CustomEvent('pea-page-content-ready', { detail: { page } }));
+  document.addEventListener('click', event => {
+    const control = event.target.closest('[data-action]');
+    if (!control) return;
+    if (control.dataset.action === 'toggle') {
+      const target = document.querySelector(control.dataset.target || '');
+      if (target) target.hidden = !target.hidden;
+    } else if (control.dataset.action === 'navigate') {
+      try {
+        const url = new URL(control.dataset.href || '', location.href);
+        if (!['https:', 'http:'].includes(url.protocol)) return;
+        if (url.origin !== location.origin && !confirm('Este enlace te llevará fuera del Portal. ¿Deseas continuar?')) return;
+        location.href = url.href;
+      } catch {}
+    }
+  });
+}

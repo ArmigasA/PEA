@@ -1,6 +1,7 @@
-import { auth, db } from './firebase-config.js';
+import { auth, db, appCheck } from './firebase-config.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 const DEV_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
 const $ = id => document.getElementById(id);
@@ -24,7 +25,7 @@ function announce(id, message, error = false) {
 
 function showPanel(name) {
   panels.forEach(button => button.setAttribute('aria-selected', String(button.dataset.systemPanel === name)));
-  ['votes', 'users', 'editor', 'audit'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
+  ['votes', 'users', 'editor', 'notifications', 'audit', 'security'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
 }
 
 function lock(message) {
@@ -65,6 +66,30 @@ onAuthStateChanged(auth, async current => {
 panels.forEach(button => button.addEventListener('click', () => {
   if (authorized) showPanel(button.dataset.systemPanel);
 }));
+
+$('run-security-check').addEventListener('click', async () => {
+  if (!authorized || !actor) return;
+  const result = $('security-results');
+  result.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'Revisando sesión y configuración local…' }));
+  const lines = [
+    `Autenticación Firebase: activa (${actor.providerData.map(item => item.providerId).join(', ') || 'proveedor no identificado'}).`,
+    `Correo de la cuenta: ${actor.emailVerified ? 'verificado' : 'sin verificar o no aplicable'}.`,
+    `UID permitido por SYSTEM: ${actor.uid === DEV_UID ? 'sí' : 'no'}.`,
+    `App Check configurado en este cliente: ${appCheck ? 'sí' : 'no; falta la clave pública de reCAPTCHA Enterprise en firebase-config.js'}.`
+  ];
+  if (appCheck) {
+    try { await getAppCheckToken(appCheck, true); lines.push('Token App Check: obtenido. La aplicación forzosa del servicio se confirma aparte en Firebase Console.'); }
+    catch (error) { lines.push(`Token App Check: error (${error.code || 'revisar registro de la aplicación'}).`); }
+  }
+  lines.push('Reglas Firestore publicadas: no verificable desde el navegador; confirmar en Firebase Console → Firestore → Rules.');
+  result.replaceChildren(...lines.map(line => Object.assign(document.createElement('p'), { textContent: line })));
+  try {
+    const batch = writeBatch(db), audit = doc(collection(db, 'systemAudit'));
+    batch.set(audit, makeAudit('security_review'));
+    await batch.commit();
+    announce('security-status', 'Revisión del navegador registrada en el historial.');
+  } catch (error) { announce('security-status', `La revisión se completó, pero no se registró (${error.code || 'Rules'}).`, true); }
+});
 
 function csvDownload(filename, rows) {
   const csv = rows.map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
@@ -131,7 +156,7 @@ $('user-lookup-form').addEventListener('submit', async event => {
     const [profile, role] = await Promise.all([getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'adminRoles', uid))]);
     if (!profile.exists()) { $('user-result').hidden = true; return announce('user-status', 'No existe un perfil público para ese UID.', true); }
     const data = profile.data();
-    $('target-name').textContent = data.displayName || 'Sin nombre visible';
+    $('target-name').textContent = data.visibleName || data.displayName || 'Sin nombre visible';
     $('target-rank').textContent = `Rango: ${data.rank || 'Usuario'}`;
     $('target-bio').textContent = data.bio || 'Sin biografía';
     $('target-uid-display').textContent = uid;
@@ -155,7 +180,7 @@ async function changeGob(grant) {
     const batch = writeBatch(db);
     if (grant) {
       const currentRank = profile.data().rank || 'Usuario';
-      if (!['Usuario', 'Estudiante', 'Profesor', 'Adulto'].includes(currentRank)) throw new Error('Solo se puede asignar GOB a un rango estándar.');
+      if (!['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'Padre'].includes(currentRank)) throw new Error('Solo se puede asignar GOB a un rango estándar.');
       if (role.exists() && role.data().active) throw new Error('La cuenta ya tiene GOB.');
       batch.set(roleRef, { uid, active: true, previousRank: currentRank, grantedBy: actor.uid, grantedAt: serverTimestamp(), updatedAt: serverTimestamp() });
       batch.update(profileRef, { rank: 'GOB', developerBadge: false, updatedAt: serverTimestamp() });
@@ -178,17 +203,16 @@ $('revoke-gob').addEventListener('click', () => changeGob(false));
 const editor = $('visual-editor');
 const editorHtml = () => codeMode ? $('code-editor').value : editor.innerHTML;
 const draftKey = id => `pea-system-draft-${id}`;
-const safePages = new Set([...$('page-select').options].map(option => option.value));
 
 function sanitizeHtml(source) {
   const parsed = new DOMParser().parseFromString(`<main>${source}</main>`, 'text/html');
-  const allowed = new Set('MAIN SECTION ARTICLE DIV P SPAN STRONG B EM I U H1 H2 H3 H4 UL OL LI BLOCKQUOTE HR BR A BUTTON IMG FIGURE FIGCAPTION TABLE THEAD TBODY TR TH TD'.split(' '));
+  const allowed = new Set('MAIN SECTION ARTICLE DIV P SPAN STRONG B EM I U H1 H2 H3 H4 UL OL LI BLOCKQUOTE HR BR A BUTTON IMG FIGURE FIGCAPTION TABLE THEAD TBODY TR TH TD DETAILS SUMMARY'.split(' '));
   parsed.querySelectorAll('script,style,iframe,object,embed,form,input,textarea,select,svg,math,link,meta,video,audio,source').forEach(node => node.remove());
   [...parsed.body.querySelectorAll('*')].forEach(node => {
     if (!allowed.has(node.tagName)) { node.replaceWith(...node.childNodes); return; }
     [...node.attributes].forEach(attribute => {
       const name = attribute.name.toLowerCase();
-      if (name.startsWith('on') || !['class','id','title','role','aria-label','aria-labelledby','href','target','rel','src','alt','type','data-action','data-target','data-href','data-vote','data-survey-id','data-news-vote','width','height','colspan','rowspan'].includes(name)) { node.removeAttribute(attribute.name); return; }
+      if (name.startsWith('on') || !['class','id','title','role','aria-label','aria-labelledby','href','target','rel','src','alt','type','open','data-action','data-target','data-href','data-vote','data-survey-id','data-news-vote','width','height','colspan','rowspan'].includes(name)) { node.removeAttribute(attribute.name); return; }
       if (name === 'href' || name === 'src') {
         try { const url = new URL(attribute.value, location.href); if (name === 'href' && !['http:','https:','mailto:','#'].some(protocol => protocol === url.protocol || attribute.value.startsWith(protocol))) node.removeAttribute(name); if (name === 'src' && !['http:','https:','data:'].includes(url.protocol)) node.removeAttribute(name); }
         catch { node.removeAttribute(name); }
@@ -206,8 +230,8 @@ function sanitizeCss(source, pageId) {
   const output = [];
   if (source.length > 16000) throw new Error('El CSS supera el límite de 16 KB.');
   for (const block of source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selector = block[1].trim();
-    if (!selector || selector.startsWith('@') || /[<>\\]|:has\s*\(|:root|body|html|\*|\[/.test(selector)) continue;
+    const selectors = block[1].split(',').map(selector => selector.trim());
+    if (!selectors.length || selectors.some(selector => !selector || selector.startsWith('@') || /[<>\\]|:has\s*\(|:root|body|html|\*|\[/.test(selector))) continue;
     const declarations = [];
     for (const declaration of block[2].split(';')) {
       const colon = declaration.indexOf(':'); if (colon < 1) continue;
@@ -216,7 +240,7 @@ function sanitizeCss(source, pageId) {
       if (!properties.has(property) || !value || value.length > 180 || /url\s*\(|var\s*\(|expression|javascript:|@import|!important|[<>\\]|\b(?:fixed|sticky)\b/i.test(value)) continue;
       declarations.push(`${property}:${value}`);
     }
-    if (declarations.length) output.push(`${prefix} ${selector}{${declarations.join(';')}}`);
+    if (declarations.length) output.push(`${selectors.map(selector => `${prefix} ${selector}`).join(',')}{${declarations.join(';')}}`);
   }
   return output.join('\n');
 }
@@ -334,19 +358,36 @@ async function savePage(reset = false) {
   if (!confirm(reset ? '¿Retirar la publicación de Firestore para volver al HTML original? Se guardará una copia en el historial.' : '¿Confirmas publicar los cambios de esta página? Se guardará una copia de seguridad.')) return;
   announce('editor-status', reset ? 'Restaurando HTML original…' : 'Guardando y publicando…');
   try {
-    const ref = doc(db, 'sitePages', currentPage); const existing = await getDoc(ref); const batch = writeBatch(db);
+    const ref = doc(db, 'sitePages', currentPage); const existing = await getDoc(ref);
+    let html = ''; let css = '';
+    if (!reset) {
+      html = sanitizeHtml(editorHtml()); css = sanitizeCss($('css-editor').value, currentPage);
+      if (html.length > 650000) throw new Error('El HTML supera el límite de 650 KB.');
+      if (existing.exists() && existing.data().mainHtml === html && (existing.data().customCss || '') === css) {
+        announce('editor-status', 'No hay cambios nuevos; no se generó una publicación ni una notificación.'); return;
+      }
+    } else if (!existing.exists()) {
+      $('published-state').textContent = 'HTML ORIGINAL';
+      announce('editor-status', 'La página ya muestra el HTML original; no hay cambios para restaurar.'); return;
+    }
+    const batch = writeBatch(db);
     if (existing.exists()) {
       const current = existing.data();
       const revision = doc(collection(db, 'sitePageRevisions', currentPage, 'versions'));
       batch.set(revision, { mainHtml: current.mainHtml || '', customCss: current.customCss || '', snapshotBy: actor.uid, snapshotAt: serverTimestamp() });
     }
     batch.set(doc(collection(db, 'systemAudit')), makeAudit(reset ? 'reset_page' : 'publish_page', { pageId: currentPage }));
-    if (reset) batch.delete(ref);
-    else {
-      const html = sanitizeHtml(editorHtml()); const css = sanitizeCss($('css-editor').value, currentPage);
-      if (html.length > 650000) throw new Error('El HTML supera el límite de 650 KB.');
-      batch.set(ref, { mainHtml: html, customCss: css, updatedBy: actor.uid, updatedAt: serverTimestamp() });
+    if (['terminos', 'privacidad', 'actualizacion'].includes(currentPage)) {
+      const notices = {
+        terminos: ['Términos y Condiciones actualizados', 'Se publicó una nueva versión de los Términos y Condiciones del portal.', 'terminos/', 'Leer Términos y Condiciones'],
+        privacidad: ['Políticas de Privacidad actualizadas', 'Se publicó una nueva versión de las Políticas de Privacidad del portal.', 'privacidad/', 'Leer Políticas de Privacidad'],
+        actualizacion: ['Nueva publicación en U. Actualización', 'Se publicó o revisó una actualización del Portal Educativo Armiguense.', 'actualizacion/', 'Ver actualizaciones']
+      };
+      const [title, body, targetPath, linkLabel] = notices[currentPage];
+      batch.set(doc(collection(db, 'siteNotifications')), { title, body, pageId: currentPage, targetPath, linkLabel, createdAt: serverTimestamp() });
     }
+    if (reset) batch.delete(ref);
+    else batch.set(ref, { mainHtml: html, customCss: css, updatedBy: actor.uid, updatedAt: serverTimestamp() });
     await batch.commit();
     localStorage.removeItem(draftKey(currentPage)); $('draft-status').textContent = 'Borrador local eliminado tras publicar.';
     if (reset) { $('published-state').textContent = 'HTML ORIGINAL'; announce('editor-status', 'Publicación retirada; se muestra nuevamente el HTML original.'); }
@@ -356,6 +397,26 @@ async function savePage(reset = false) {
 }
 $('save-page').addEventListener('click', () => savePage(false));
 $('reset-page').addEventListener('click', () => savePage(true));
+
+function renderSystemNotifications(snapshot) {
+  const host = $('system-notification-results'); host.replaceChildren();
+  if (snapshot.empty) { const note = document.createElement('p'); note.className = 'system-empty'; note.textContent = 'Todavía no se publicaron notificaciones.'; host.append(note); return; }
+  const list = document.createElement('div'); list.className = 'system-announcement-list';
+  snapshot.forEach(item => {
+    const data = item.data(); const card = document.createElement('article'); card.className = 'system-announcement-card';
+    const heading = document.createElement('h3'); heading.textContent = data.title || 'Aviso del portal';
+    const body = document.createElement('p'); body.textContent = data.body || '';
+    const meta = document.createElement('small'); meta.textContent = `${data.pageId || 'Portal'} · ${data.createdAt?.toDate?.().toLocaleString('es-AR') || 'Fecha pendiente'}`;
+    card.append(heading, body, meta); list.append(card);
+  });
+  host.append(list);
+}
+$('load-notifications').addEventListener('click', async () => {
+  if (!authorized) return;
+  $('system-notification-results').textContent = 'Cargando notificaciones…';
+  try { renderSystemNotifications(await getDocs(query(collection(db, 'siteNotifications'), orderBy('createdAt', 'desc'), limit(100)))); }
+  catch (error) { announce('system-notification-results', `No se pudieron cargar los avisos (${error.code || 'error'}).`, true); }
+});
 
 $('load-audit').addEventListener('click', async () => {
   if (!authorized) return;
@@ -379,6 +440,7 @@ $('export-audit').addEventListener('click', () => { if (authorized && latestAudi
 
 $('system-signout').addEventListener('click', async () => {
   sessionStorage.removeItem('pea-system-unlocked');
-  try { const { signOut } = await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js'); await signOut(auth); location.href = 'perfil/'; }
-  catch (error) { announce('system-status', `No se pudo cerrar la sesión (${error.code || 'error'}).`, true); }
+  const button = $('system-signout'); button.disabled = true; button.setAttribute('aria-busy', 'true'); button.innerHTML = '<span aria-hidden="true">…</span> CERRANDO SESIÓN';
+  try { const { signOut } = await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js'); await signOut(auth); location.replace(new URL('login/', document.baseURI).href); }
+  catch (error) { button.disabled = false; button.removeAttribute('aria-busy'); button.innerHTML = '<span aria-hidden="true">↪</span> CERRAR SESIÓN'; announce('system-signout-status', `No se pudo cerrar la sesión (${error.code || 'error'}).`, true); }
 });

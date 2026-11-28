@@ -5,26 +5,60 @@ service cloud.firestore {
       return uid == 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
     }
     function isDevelopmentTeam() {
-      return request.auth != null
-        && (isDeveloper(request.auth.uid)
-          || (exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid))
-            && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.rank == 'Equipo de Desarrollo'
-            && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.developerBadge == true));
+      // Administrative authorization is based on a trusted UID, never a public profile field.
+      return request.auth != null && isDeveloper(request.auth.uid);
     }
     function isReservedDeveloperName(name) {
       return name.matches('(?i)^(admin|ad|desarrollador)$');
     }
     function signedIn() { return request.auth != null; }
+    function validSettings(settings) {
+      return settings is map
+        && settings.keys().hasOnly(['theme','font','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds'])
+        && (!('theme' in settings) || settings.theme in ['light','dark','system'])
+        && (!('font' in settings) || settings.font in ['sans','serif','dyslexic'])
+        && (!('notifications' in settings) || settings.notifications is bool)
+        && (!('linkCheck' in settings) || settings.linkCheck is bool)
+        && (!('colorblind' in settings) || settings.colorblind is bool)
+        && (!('vision' in settings) || settings.vision is bool)
+        && (!('epilepsy' in settings) || settings.epilepsy is bool)
+        && (!('visualMode' in settings) || settings.visualMode in ['standard','ancient','console','christmas','infantil','kawaii'])
+        && (!('snowCount' in settings) || (settings.snowCount is int && settings.snowCount >= 1 && settings.snowCount <= 200))
+        && (!('rgbIntensity' in settings) || (settings.rgbIntensity is int && settings.rgbIntensity >= 0 && settings.rgbIntensity <= 100))
+        && (!('animations' in settings) || settings.animations is bool)
+        && (!('language' in settings) || settings.language in ['es','en','pt'])
+        && (!('browserPush' in settings) || settings.browserPush is bool)
+        && (!('notificationReadIds' in settings) || (settings.notificationReadIds is list && settings.notificationReadIds.size() <= 200));
+    }
+    function validSocialLink(value) {
+      return value is string && value.size() <= 2048 && value.matches('^https?://.+$');
+    }
+    function validSocialLinks(links) {
+      return links is list && links.size() <= 3
+        && (links.size() < 1 || validSocialLink(links[0]))
+        && (links.size() < 2 || validSocialLink(links[1]))
+        && (links.size() < 3 || validSocialLink(links[2]));
+    }
     match /users/{userId} {
       allow create: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(['uid','email','displayName','photoURL','provider','createdAt','updatedAt','settings'])
-        && request.resource.data.uid == userId;
+        && request.resource.data.uid == userId
+        && (!('email' in request.resource.data) || request.resource.data.email == null || (request.resource.data.email is string && request.resource.data.email == request.auth.token.email))
+        && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 100))
+        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048))
+        && (!('provider' in request.resource.data) || request.resource.data.provider in ['password','google.com','anonymous'])
+        && (!('settings' in request.resource.data) || validSettings(request.resource.data.settings));
       allow read: if request.auth != null && request.auth.uid == userId;
       allow update: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.uid == resource.data.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','displayName','photoURL','provider','updatedAt','settings']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','displayName','photoURL','provider','updatedAt','settings'])
+        && (!('email' in request.resource.data) || request.resource.data.email == null || (request.resource.data.email is string && request.resource.data.email == request.auth.token.email))
+        && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 100))
+        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048))
+        && (!('provider' in request.resource.data) || request.resource.data.provider in ['password','google.com','anonymous'])
+        && (!('settings' in request.resource.data) || validSettings(request.resource.data.settings));
       allow delete: if request.auth != null && request.auth.uid == userId;
 
       match /pushTokens/{tokenId} {
@@ -40,25 +74,29 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','updatedAt'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt'])
         && request.resource.data.visibleName is string
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 300
-        && request.resource.data.socialLinks is list
-        && request.resource.data.socialLinks.size() <= 3
+        && validSocialLinks(request.resource.data.socialLinks)
+        && request.resource.data.badges is list
+        && request.resource.data.badges.size() <= 2
         && (request.resource.data.rank == 'Equipo de Desarrollo'
           ? isDeveloper(request.auth.uid) && request.resource.data.developerBadge == true
-          : request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
-            && request.resource.data.developerBadge == false)
+            && request.resource.data.badges.hasAll(['developer'])
+            && request.resource.data.badges.hasOnly(['developer','gob'])
+          : request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
+            && request.resource.data.developerBadge == false
+            && request.resource.data.badges.size() == 0)
         && (!isReservedDeveloperName(request.resource.data.visibleName)
           || (isDeveloper(request.auth.uid) && request.resource.data.rank == 'Equipo de Desarrollo'));
       allow delete: if request.auth != null && request.auth.uid == userId;
       allow update: if signedIn()
         && isDevelopmentTeam()
         && request.auth.uid != userId
-        && resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
+        && resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
         && request.resource.data.rank == 'GOB'
         && request.resource.data.developerBadge == false
@@ -80,15 +118,16 @@ service cloud.firestore {
         && resource.data.rank == 'GOB'
         && request.resource.data.rank == 'GOB'
         && request.resource.data.developerBadge == false
-        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','updatedAt'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt'])
         && request.resource.data.visibleName is string
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50
         && !isReservedDeveloperName(request.resource.data.visibleName)
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 300
-        && request.resource.data.socialLinks is list
-        && request.resource.data.socialLinks.size() <= 3;
+        && validSocialLinks(request.resource.data.socialLinks)
+        && request.resource.data.badges is list
+        && request.resource.data.badges.size() == 0;
 
       match /media/{mediaId} {
         allow read: if true;
@@ -110,22 +149,28 @@ service cloud.firestore {
     match /parentLinks/{linkId} {
       allow create: if request.auth != null
         && request.auth.uid == request.resource.data.studentUid
-        && request.resource.data.keys().hasOnly(['studentUid','studentEmail','parentEmail','parentUid','status','createdAt','acceptedAt'])
+        && request.resource.data.keys().hasOnly(['studentUid','studentEmail','parentEmail','parentUid','inviteCode','status','createdAt','acceptedAt'])
+        && request.resource.data.studentUid is string
         && request.resource.data.studentEmail == request.auth.token.email
         && request.resource.data.parentEmail is string
+        && request.resource.data.parentEmail.size() <= 254
+        && request.resource.data.parentEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && request.resource.data.parentEmail != request.auth.token.email
         && request.resource.data.parentUid == null
+        && linkId.matches('^[a-f0-9]{48}$')
+        && request.resource.data.inviteCode == linkId
         && request.resource.data.status == 'pending'
+        && request.resource.data.acceptedAt == null
+        && request.auth.token.email_verified == true
         && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.rank == 'Estudiante'
+        && getAfter(/databases/$(database)/documents/parentLinkSlots/$(request.auth.uid)).data.linkId == linkId
         && request.resource.data.createdAt == request.time;
-      allow get: if request.auth != null
+      allow get, list: if request.auth != null
         && (resource.data.studentUid == request.auth.uid
           || resource.data.parentUid == request.auth.uid
           || (resource.data.status == 'pending'
             && request.auth.token.email_verified == true
             && resource.data.parentEmail == request.auth.token.email));
-      allow list: if request.auth != null
-        && (resource.data.studentUid == request.auth.uid || resource.data.parentUid == request.auth.uid);
       allow update: if request.auth != null
         && resource.data.status == 'pending'
         && request.auth.token.email_verified == true
@@ -135,11 +180,32 @@ service cloud.firestore {
         && request.resource.data.parentUid == request.auth.uid
         && request.resource.data.status == 'active'
         && request.resource.data.acceptedAt == request.time
-        && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.rank == 'Adult'
+        && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.rank in ['Padre','Adulto','Equipo de Desarrollo']
         && get(/databases/$(database)/documents/publicProfiles/$(resource.data.studentUid)).data.rank == 'Estudiante'
-        && get(/databases/$(database)/documents/users/$(resource.data.studentUid)).data.email != request.auth.token.email;
+        && resource.data.studentEmail != request.auth.token.email;
       allow delete: if request.auth != null
-        && (resource.data.studentUid == request.auth.uid || resource.data.parentUid == request.auth.uid);
+        && (resource.data.studentUid == request.auth.uid || resource.data.parentUid == request.auth.uid)
+        && !existsAfter(/databases/$(database)/documents/parentLinkSlots/$(resource.data.studentUid));
+    }
+    match /parentLinkSlots/{studentUid} {
+      allow create: if request.auth != null
+        && request.auth.uid == studentUid
+        && request.resource.data.keys().hasOnly(['studentUid','linkId','createdAt'])
+        && request.resource.data.studentUid == studentUid
+        && request.resource.data.linkId is string
+        && request.resource.data.linkId.matches('^[a-f0-9]{48}$')
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/parentLinks/$(request.resource.data.linkId)).data.studentUid == studentUid
+        && getAfter(/databases/$(database)/documents/parentLinks/$(request.resource.data.linkId)).data.status == 'pending';
+      allow get: if request.auth != null
+        && (request.auth.uid == studentUid
+          || get(/databases/$(database)/documents/parentLinks/$(resource.data.linkId)).data.parentUid == request.auth.uid);
+      allow list: if request.auth != null && request.auth.uid == studentUid;
+      allow delete: if request.auth != null
+        && (request.auth.uid == studentUid
+          || get(/databases/$(database)/documents/parentLinks/$(resource.data.linkId)).data.parentUid == request.auth.uid)
+        && !existsAfter(/databases/$(database)/documents/parentLinks/$(resource.data.linkId));
+      allow update: if false;
     }
     match /votes/{contentId}/ballots/{uid} {
       allow create, update: if signedIn()
@@ -161,7 +227,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid','active','previousRank','grantedBy','grantedAt','updatedAt'])
         && request.resource.data.uid == targetUid
         && request.resource.data.active == true
-        && request.resource.data.previousRank in ['Usuario','Estudiante','Profesor','Adulto']
+        && request.resource.data.previousRank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
         && request.resource.data.grantedBy == request.auth.uid
         && request.resource.data.grantedAt == request.time
         && request.resource.data.updatedAt == request.time;
@@ -170,7 +236,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid','active','previousRank','grantedBy','grantedAt','updatedAt'])
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.active == true
-        && request.resource.data.previousRank in ['Usuario','Estudiante','Profesor','Adulto']
+        && request.resource.data.previousRank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
         && request.resource.data.grantedBy == request.auth.uid
         && request.resource.data.grantedAt == request.time
         && request.resource.data.updatedAt == request.time;
@@ -214,10 +280,26 @@ service cloud.firestore {
       allow create: if isDevelopmentTeam()
         && request.resource.data.keys().hasOnly(['actorUid','action','targetUid','pageId','contentId','createdAt'])
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','read_votes']
+        && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','read_votes','security_review']
         && (!('targetUid' in request.resource.data) || request.resource.data.targetUid is string)
         && (!('pageId' in request.resource.data) || request.resource.data.pageId is string)
         && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','news-project-pea'])
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+    match /siteNotifications/{notificationId} {
+      allow get, list: if signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      allow create: if isDevelopmentTeam()
+        && request.resource.data.keys().hasOnly(['title','body','pageId','targetPath','linkLabel','createdAt'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 140
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 500
+        && request.resource.data.pageId in ['terminos','privacidad','actualizacion']
+        && request.resource.data.targetPath in ['terminos/','privacidad/','actualizacion/']
+        && request.resource.data.linkLabel is string
+        && request.resource.data.linkLabel.size() <= 50
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
