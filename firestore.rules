@@ -12,6 +12,11 @@ service cloud.firestore {
       return name.matches('(?i)^(admin|ad|desarrollador)$');
     }
     function signedIn() { return request.auth != null; }
+    function siteMode() {
+      return exists(/databases/$(database)/documents/siteStatus/global)
+        ? get(/databases/$(database)/documents/siteStatus/global).data.mode
+        : 'normal';
+    }
     function validSettings(settings) {
       return settings is map
         && settings.keys().hasOnly(['theme','font','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds'])
@@ -74,7 +79,12 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt','publicId'])
+        && (exists(/databases/$(database)/documents/publicProfiles/$(userId))
+          ? (('publicId' in resource.data)
+            ? ('publicId' in request.resource.data && request.resource.data.publicId == resource.data.publicId)
+            : !('publicId' in request.resource.data))
+          : !('publicId' in request.resource.data))
         && request.resource.data.visibleName is string
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50
@@ -108,17 +118,28 @@ service cloud.firestore {
         && request.auth.uid != userId
         && resource.data.rank == 'GOB'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
-        && request.resource.data.rank == get(/databases/$(database)/documents/adminRoles/$(userId)).data.previousRank
+        && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
         && request.resource.data.developerBadge == false
         && request.resource.data.updatedAt == request.time
         && get(/databases/$(database)/documents/adminRoles/$(userId)).data.active == true
         && getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.active == false;
       allow update: if signedIn()
+        && isDevelopmentTeam()
+        && request.auth.uid != userId
+        && resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
+        && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
+        && request.resource.data.developerBadge == false
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn()
         && request.auth.uid == userId
         && resource.data.rank == 'GOB'
         && request.resource.data.rank == 'GOB'
         && request.resource.data.developerBadge == false
-        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt','publicId'])
+        && (!('publicId' in resource.data)
+          ? !('publicId' in request.resource.data)
+          : ('publicId' in request.resource.data && request.resource.data.publicId == resource.data.publicId))
         && request.resource.data.visibleName is string
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50
@@ -209,6 +230,7 @@ service cloud.firestore {
     }
     match /votes/{contentId}/ballots/{uid} {
       allow create, update: if signedIn()
+        && siteMode() == 'normal'
         && request.auth.uid == uid
         && contentId in ['update-1-27-11', 'update-1-28-11', 'news-project-pea']
         && request.resource.data.keys().hasOnly(['uid','choice','updatedAt'])
@@ -278,30 +300,60 @@ service cloud.firestore {
     match /systemAudit/{entryId} {
       allow get, list: if isDevelopmentTeam();
       allow create: if isDevelopmentTeam()
-        && request.resource.data.keys().hasOnly(['actorUid','action','targetUid','pageId','contentId','createdAt'])
+        && request.resource.data.keys().hasOnly(['actorUid','action','targetUid','pageId','contentId','mode','createdAt'])
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','read_votes','security_review']
+        && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
         && (!('targetUid' in request.resource.data) || request.resource.data.targetUid is string)
         && (!('pageId' in request.resource.data) || request.resource.data.pageId is string)
         && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','news-project-pea'])
+        && (!('mode' in request.resource.data) || request.resource.data.mode in ['normal','shielded','update','lockdown'])
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
     match /siteNotifications/{notificationId} {
-      allow get, list: if signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      allow get, list: if signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous' && siteMode() == 'normal';
       allow create: if isDevelopmentTeam()
-        && request.resource.data.keys().hasOnly(['title','body','pageId','targetPath','linkLabel','createdAt'])
+        && request.resource.data.keys().hasOnly(['title','body','pageId','targetPath','linkLabel','createdAt','updatedAt','updatedBy'])
         && request.resource.data.title is string
         && request.resource.data.title.size() >= 1
         && request.resource.data.title.size() <= 140
         && request.resource.data.body is string
         && request.resource.data.body.size() <= 500
-        && request.resource.data.pageId in ['terminos','privacidad','actualizacion']
-        && request.resource.data.targetPath in ['terminos/','privacidad/','actualizacion/']
+        && request.resource.data.pageId in ['system','terminos','privacidad','actualizacion']
+        && request.resource.data.targetPath in ['', 'actualizacion/','terminos/','privacidad/','info/','creditos/','pea/','recursos/','noticias/']
         && request.resource.data.linkLabel is string
         && request.resource.data.linkLabel.size() <= 50
+        && (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy == request.auth.uid)
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if isDevelopmentTeam()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','body','pageId','targetPath','linkLabel','updatedAt','updatedBy'])
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 140
+        && request.resource.data.body is string && request.resource.data.body.size() <= 500
+        && request.resource.data.pageId in ['system','terminos','privacidad','actualizacion']
+        && request.resource.data.targetPath in ['', 'actualizacion/','terminos/','privacidad/','info/','creditos/','pea/','recursos/','noticias/']
+        && request.resource.data.linkLabel is string && request.resource.data.linkLabel.size() <= 50
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /adminUserDirectory/{userId} {
+      allow get, list: if isDevelopmentTeam();
+      allow create, update, delete: if false;
+    }
+    match /siteStatus/{statusId} {
+      allow get: if statusId == 'global';
+      allow list: if false;
+      allow create, update: if isDevelopmentTeam()
+        && statusId == 'global'
+        && request.resource.data.keys().hasOnly(['mode','changedBy','updatedAt'])
+        && request.resource.data.mode in ['normal','shielded','update','lockdown']
+        && request.resource.data.changedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /accountDeletionRequests/{userId} {
+      allow get, list: if isDevelopmentTeam();
+      allow create, update, delete: if false;
     }
     match /{document=**} { allow read, write: if false; }
   }

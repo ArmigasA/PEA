@@ -42,7 +42,27 @@ SYSTEM incorpora herramientas para consultar/exportar votos, buscar perfiles por
 
 El editor guarda las publicaciones en `sitePages/{pageId}`, las copias previas en `sitePageRevisions/{pageId}/versions/{versionId}` y la auditoría en `systemAudit/{entryId}`. Revisa que los archivos HTML tengan cargado `page-content-runtime.js` para aplicar las publicaciones de Firestore. HTML y CSS pasan filtros en el navegador y el renderizador público vuelve a limpiar el HTML antes de insertarlo; no se admiten scripts desde el editor. El modo visual del editor es una herramienta básica para contenido; el modo HTML permite ajustes precisos.
 
-Las reglas de Firestore son la autoridad real de acceso: solo el UID inicial de desarrollo puede recibir el rango Equipo de Desarrollo, y las operaciones administrativas requieren ese rango. Las asignaciones GOB se hacen en lote, se vinculan a una copia privada del rango anterior en `adminRoles/{uid}`, y solo el Equipo de Desarrollo puede consultar ese registro. El historial y la auditoría son inmutables desde el cliente; los avisos publicados también son inmutables. `firebase.json` apunta a `firestore.rules`; publica las reglas actualizadas antes de utilizar estas funciones. Los avisos emergentes del navegador solo pueden mostrarse cuando el sitio está abierto y el usuario concedió permiso. El envío push con el sitio cerrado sigue dependiendo de un servicio confiable que envíe FCM.
+Las reglas de Firestore son la autoridad real de acceso: solo el UID inicial de desarrollo puede recibir el rango Equipo de Desarrollo, y las operaciones administrativas requieren ese UID. Las asignaciones de rango y las acciones administrativas quedan en `systemAudit`; solo Desarrollo puede consultar ese registro. `firebase.json` apunta a `firestore.rules`; publica las reglas actualizadas antes de utilizar estas funciones.
+
+### Directorio administrativo y bajas con espera
+
+El directorio privado `adminUserDirectory` mantiene el correo para búsqueda CE, el perfil, el rango y el N°ID secuencial. Solo Firebase Functions lo escribe; las reglas solo permiten su lectura al UID del desarrollador. El identificador público se copia a `publicProfiles/{uid}.publicId` desde el servidor y los clientes no pueden asignarlo ni cambiarlo. Tras desplegar Functions, entra en SYSTEM → Usuarios y pulsa **SINCRONIZAR REGISTRO EXISTENTE** una vez para crear los registros históricos. El inicio de sesión/registro crea un perfil base si aún no existe; así, los usuarios nuevos se sincronizan desde ese primer alta.
+
+La eliminación de otras cuentas requiere Firebase Functions: SYSTEM solicita de nuevo la contraseña de la cuenta de desarrollo, el servidor comprueba una autenticación reciente y programa la baja cinco minutos después. Una tarea programada procesa la solicitud; durante ese plazo se puede cancelar desde SYSTEM. Las tareas programadas de Cloud Functions requieren el plan Blaze y pueden generar cargos de Cloud Scheduler/ejecución. El código del navegador por sí solo no tiene permiso para borrar otra identidad de Firebase Authentication.
+
+Para desplegarlo, abre una terminal en la carpeta del sitio `La historia de Anérica`, confirma que Firebase Console tiene habilitado el plan necesario y ejecuta:
+
+```powershell
+firebase login
+npm --prefix functions install
+firebase deploy --only functions,firestore:rules,firestore:indexes
+```
+
+El proyecto predeterminado está fijado a `registro-pea` en `.firebaserc`. La tarea `processAccountDeletions` revisa solicitudes cada minuto; por ello la eliminación ocurre a los cinco minutos o en el siguiente ciclo. Si mantienes el plan gratuito Spark, la interfaz y las reglas se pueden publicar, pero la sincronización del directorio y la eliminación programada no quedarán activas hasta habilitar y desplegar Functions.
+
+### Modos administrativos globales
+
+El documento `siteStatus/global` refleja el modo vigente. Todas las páginas escuchan ese documento: Blindado muestra un bloqueo de interacción, Update presenta una pantalla de mantenimiento integrada y Lockdown cierra la sesión de cualquier cuenta distinta del UID de desarrollo y mantiene bloqueado el sitio. La pantalla y URL específica **Error UPD** queda pendiente para el próximo cambio. Como el portal está alojado como archivos estáticos, estos modos restringen la aplicación web; no pueden impedir que alguien inspeccione archivos públicos o bloquee las APIs fuera de las reglas de Firebase.
 
 La descarga `.txt` de Configuración reúne los datos de perfil y cuenta que la propia persona puede consultar, preferencias, fechas disponibles de Authentication y datos aproximados del dispositivo de esa sesión. No incluye contraseñas, tokens de seguridad ni inventario de otros dispositivos: el portal no dispone de ese inventario en el cliente.
 

@@ -33,28 +33,33 @@
         <span class="system-security-mark">ACCESO VERIFICADO</span>
       </section>
       <nav class="system-tabs" aria-label="Herramientas SYSTEM">
-          <button type="button" data-system-panel="votes" aria-selected="true">VOTACIONES</button>
-        <button type="button" data-system-panel="users" aria-selected="false">USUARIOS Y RANGOS</button>
+        <button type="button" data-system-panel="users" aria-selected="true">USUARIOS</button>
         <button type="button" data-system-panel="editor" aria-selected="false">EDITOR DE PÁGINAS</button>
-          <button type="button" data-system-panel="notifications" aria-selected="false">NOTIFICACIONES</button>
+        <button type="button" data-system-panel="votes" aria-selected="false">VOTACIONES</button>
+        <button type="button" data-system-panel="notifications" aria-selected="false">NOTIFICACIONES</button>
         <button type="button" data-system-panel="audit" aria-selected="false">REGISTRO DE ACTIVIDAD</button>
         <button type="button" data-system-panel="security" aria-selected="false">CENTRO DE SEGURIDAD</button>
       </nav>
 
-      <section class="system-panel" id="system-votes">
+      <section class="system-panel" id="system-votes" hidden>
         <div class="system-panel-heading"><div><span class="system-kicker">OPINIÓN DE LA COMUNIDAD</span><h2>Votos recibidos</h2></div><span class="system-readonly">LECTURA INTERNA</span></div>
-        <p>El panel muestra el último voto de cada identificador anónimo. No se almacena ni muestra el correo asociado.</p>
+        <p>Bienvenido/a al panel de Votaciones. Aca podrás ver individualmente el Reconteo (hasta la Fecha) de votos realizados en cada encuesta. Tener en cuenta que "No se muestran" quienes votan (Dirigirse al Registro de Usuarios para eso).</p>
         <div class="system-inline-controls"><label>Encuesta<select id="vote-survey"><option value="update-1-28-11">Actualización 1.28.11</option><option value="update-1-27-11">Actualización 1.27.11</option><option value="news-project-pea">Noticia Proyecto PEA</option></select></label><button id="load-votes" type="button">CONSULTAR VOTOS</button><button id="export-votes" class="secondary-system-button" type="button" disabled>DESCARGAR RESUMEN CSV</button></div>
         <div id="vote-results" aria-live="polite"><p class="system-empty">Elige una encuesta y consulta sus resultados.</p></div>
       </section>
 
       <section class="system-panel" id="system-users" hidden>
-        <div class="system-panel-heading"><div><span class="system-kicker">CONTROL DE PERFILES</span><h2>Buscar cuenta por UID</h2></div><span class="system-readonly">SIN CORREOS NI CONTRASEÑAS</span></div>
-        <p>Consulta el perfil público y administra únicamente el rango GOB. Los rangos del Equipo de Desarrollo no se pueden cambiar desde este panel.</p>
-        <form id="user-lookup-form" class="system-inline-controls"><label>UID de Firebase Authentication<input id="target-uid" type="text" minlength="8" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Pega el UID de la cuenta" required></label><button type="submit">BUSCAR PERFIL</button></form>
-        <article id="user-result" class="system-user-result" hidden>
-          <div><span class="system-kicker">PERFIL PÚBLICO</span><h3 id="target-name"></h3><p id="target-rank"></p><p id="target-bio"></p><code id="target-uid-display"></code></div>
-          <div class="system-user-actions"><button id="grant-gob" type="button">ASIGNAR RANGO GOB</button><button id="revoke-gob" class="secondary-system-button" type="button">QUITAR RANGO GOB</button></div>
+        <div class="system-panel-heading"><div><span class="system-kicker">DIRECTORIO INTERNO</span><h2>Registro de Usuarios</h2></div><span class="system-readonly">ACCESO RESTRINGIDO</span></div>
+        <p>Accede al Registro de cada usuario registrado en la Base de Datos.</p>
+        <p class="system-security-note">Se les recuerda a todos los Desarrolladores que "Esta Prohibido" guardar información fuera de esta misma Área.</p>
+        <fieldset class="user-search-modes"><legend>Por cual Deseas Buscar?</legend><button type="button" data-user-search="uid" aria-pressed="true">UID</button><button type="button" data-user-search="email" aria-pressed="false">CE</button><button type="button" data-user-search="publicId" aria-pressed="false">N°ID</button><button type="button" data-user-search="list" aria-pressed="false">LISTA</button></fieldset>
+        <form id="user-lookup-form" class="system-inline-controls"><label id="user-search-label">UID<input id="target-uid" type="search" autocomplete="off" spellcheck="false" placeholder="UID de Firebase Authentication" required></label><button type="submit">BUSCAR</button><button id="backfill-users" class="secondary-system-button" type="button">SINCRONIZAR REGISTRO EXISTENTE</button></form>
+        <div id="system-user-list" class="system-user-list" aria-live="polite"><p class="system-empty">Elige UID, CE o N°ID para buscar, o abre Lista.</p></div>
+        <article id="user-result" class="system-panel system-user-detail" hidden>
+          <div class="system-user-grid"><div><span class="system-kicker">NOMBRE VISIBLE</span><strong id="target-name"></strong></div><div><span class="system-kicker">RANGO</span><strong id="target-rank"></strong></div><div><span class="system-kicker">N°ID</span><strong id="target-public-id"></strong></div><div><span class="system-kicker">UID</span><code id="target-uid-display"></code></div></div>
+          <p id="target-bio"></p>
+          <div class="system-user-actions"><button id="view-user-profile" type="button">VER PERFIL</button><label class="more-options-label">MÁS OPCIONES<select id="user-more-options"><option value="">Selecciona una acción</option><option value="movements">VER MOVIMIENTOS</option><option value="rank">ESTABLECER RANGO</option><option value="delete">ELIMINAR CUENTA</option></select></label></div>
+          <div id="user-action-panel" class="system-user-action-panel" hidden></div>
         </article>
         <p id="user-status" class="system-feedback" role="status" aria-live="polite"></p>
       </section>
@@ -77,9 +82,9 @@
       </section>
 
       <section class="system-panel" id="system-notifications" hidden>
-        <div class="system-panel-heading"><div><span class="system-kicker">COMUNICACIÓN DEL PORTAL</span><h2>Notificaciones publicadas</h2></div><span class="system-readonly">AVISOS INMUTABLES</span></div>
-        <p>Al publicar cambios en Términos y Condiciones, Políticas de Privacidad o U. Actualización desde el Editor, SYSTEM genera un aviso visible para las cuentas registradas.</p>
-        <div class="system-inline-controls"><button id="load-notifications" type="button">ACTUALIZAR AVISOS</button></div>
+        <div class="system-panel-heading"><div><span class="system-kicker">COMUNICACIÓN DEL PORTAL</span><h2>Notificaciones</h2></div><span class="system-readonly">CREAR · EDITAR · ENLAZAR</span></div>
+        <p>Crea o edita avisos para usuarios registrados. Los enlaces se limitan a páginas internas del Portal.</p>
+        <form id="notification-form" class="system-form-grid"><input id="notification-id" type="hidden"><label>Título<input id="notification-title" maxlength="140" required></label><label>Área de referencia<select id="notification-page"><option value="system">Aviso del Portal</option><option value="terminos">Términos y Condiciones</option><option value="privacidad">Políticas de Privacidad</option><option value="actualizacion">U. Actualización</option></select></label><label>Texto<textarea id="notification-body" maxlength="500" rows="3" required></textarea></label><label>Página interna<select id="notification-target"><option value="">Sin enlace</option><option value="actualizacion/">Actualizaciones</option><option value="terminos/">Términos y Condiciones</option><option value="privacidad/">Políticas de Privacidad</option><option value="info/">+INFO</option><option value="creditos/">Créditos</option><option value="pea/">P.E.A</option><option value="recursos/">Recursos Educativos</option><option value="noticias/">Noticias</option></select></label><label>Texto del enlace<input id="notification-link-label" maxlength="50" value="VER MÁS"></label><div class="system-inline-controls"><button id="save-notification" type="submit">PUBLICAR AVISO</button><button id="clear-notification" class="secondary-system-button" type="button">NUEVO AVISO</button><button id="load-notifications" class="secondary-system-button" type="button">ACTUALIZAR LISTA</button></div></form>
         <div id="system-notification-results" aria-live="polite"><p class="system-empty">Carga los avisos publicados.</p></div>
       </section>
 
@@ -90,14 +95,17 @@
         <div id="audit-results" aria-live="polite"><p class="system-empty">Carga el registro para ver acciones recientes.</p></div>
       </section>
       <section class="system-panel" id="system-security" hidden>
-        <div class="system-panel-heading"><div><span class="system-kicker">DIAGNÓSTICO LOCAL</span><h2>Centro de seguridad</h2></div><span class="system-readonly">SOLO LECTURA + AUDITORÍA</span></div>
-        <p>Comprueba el estado de la sesión de este navegador y registra la revisión. Las reglas publicadas y la aplicación forzosa de App Check deben verificarse desde Firebase Console.</p>
+        <div class="system-panel-heading"><div><span class="system-kicker">CENTRO DE SEGURIDAD</span><h2>Funciones Administrativas</h2></div><span class="system-readonly">SOLO EQUIPO</span></div>
+        <p>Atención: Tenga en cuenta que las siguientes funciones pueden ocasionar problemas en el desarrollo o a la Experiencia personal de usuarios. Muchas Gracias.</p>
+        <div class="admin-mode-grid"><button type="button" data-global-mode="shielded">MODO BLINDADO</button><button type="button" data-global-mode="update">MODO UPDATE</button><button type="button" data-global-mode="lockdown" class="danger-button">LOCKDOWN</button></div>
+        <div class="system-security-cards"><article><h3>¿Qué es Modo Blindado?</h3><p>Modo Blindado permite a los Desarrolladores que los usuarios "No Puedan Interactuar Temporalmente" con funciones, Esto Inhabilita los Efectos, Votaciones, Notificaciones. En caso de que cierren sesión, no Podrán Acceder hasta que el Modo se Deshabilite.</p></article><article><h3>¿Qué es el Modo Update?</h3><p>Este modo permite al Equipo de Desarrollo y Moderación trasladar a todos los Usuarios a la Pagina "Error UPD", forzando a que no puedan ir a ninguna otra pagina o sector hasta la desactivación (No tiene Efecto a Usuarios con la Insignia de Desarrollo).</p></article><article><h3>¿Qué es Lockdown?</h3><p>Es un Modo en el que Fuerza "Obligatoriamente" a Cerrar Sesión a Todos los Usuarios y ser incapaces de poder Entrar. UNICAMENTE EN CASOS DE VIOLACION DE SEGURIDAD.</p></article></div>
         <div class="system-inline-controls"><button id="run-security-check" type="button">REVISAR SEGURIDAD DEL NAVEGADOR</button></div>
         <div id="security-results" class="system-feedback" aria-live="polite"><p>Ejecuta la revisión para ver el estado.</p></div>
         <p id="security-status" class="system-feedback" role="status" aria-live="polite"></p>
+        <p id="global-mode-status" class="system-feedback" role="status" aria-live="polite"></p>
       </section>
     </div>
   </main>
   <script src="site.js" defer></script><script type="module" src="auth-session.js"></script><script type="module" src="system.js"></script><script type="module" src="visual-effects.js"></script>
-</body>
+<script type="module" src="site-status.js"></script></body>
 </html>

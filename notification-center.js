@@ -14,7 +14,8 @@ let wrapper = null;
 let feedError = '';
 
 function announcementLink(item) {
-  const value = item.targetPath || 'actualizacion/';
+  const value = item.targetPath || '';
+  if (!value) return '';
   try { const url = new URL(value, document.baseURI); return url.origin === location.origin ? url.href : new URL('actualizacion/', document.baseURI).href; }
   catch { return new URL('actualizacion/', document.baseURI).href; }
 }
@@ -39,8 +40,10 @@ function drawRecords(host, compact = false) {
     const date = document.createElement('time'); date.className = 'notification-date';
     if (item.createdAt?.toDate) date.dateTime = item.createdAt.toDate().toISOString();
     date.textContent = item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString('es-AR') : 'Recién publicada';
-    const link = document.createElement('a'); link.href = announcementLink(item); link.textContent = item.linkLabel || 'Consultar publicación';
-    card.append(title, text, date, link); host.append(card);
+    card.append(title, text, date);
+    const href = announcementLink(item);
+    if (href) { const link = document.createElement('a'); link.href = href; link.textContent = item.linkLabel || 'Consultar publicación'; card.append(link); }
+    host.append(card);
   });
 }
 

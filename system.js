@@ -1,9 +1,11 @@
 import { auth, db, appCheck } from './firebase-config.js';
-import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+import { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 
 const DEV_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
+const functions = getFunctions();
 const $ = id => document.getElementById(id);
 const panels = [...document.querySelectorAll('[data-system-panel]')];
 const workspace = $('system-workspace');
@@ -15,6 +17,9 @@ let currentPage = null;
 let latestVotes = [];
 let latestAudit = [];
 let draftTimer;
+let userSearchMode = 'uid';
+let selectedUser = null;
+let deletionTimer = null;
 
 function announce(id, message, error = false) {
   const el = $(id);
@@ -57,7 +62,8 @@ onAuthStateChanged(auth, async current => {
     guard.hidden = true;
     workspace.hidden = false;
     $('system-user-name').textContent = data.visibleName || current.displayName || 'Equipo de Desarrollo';
-    showPanel('votes');
+    showPanel('users');
+    refreshGlobalMode();
   } catch (error) {
     lock(`No se pudieron verificar los permisos (${error.code || 'error'}).`);
   }
@@ -111,13 +117,12 @@ $('load-votes').addEventListener('click', async () => {
   try {
     const snap = await getDocs(collection(db, 'votes', survey, 'ballots'));
     const tally = { like: 0, neutral: 0, dislike: 0 };
-    latestVotes = [];
     snap.forEach(item => {
       const ballot = item.data();
       if (Object.hasOwn(tally, ballot.choice)) tally[ballot.choice]++;
-      latestVotes.push([item.id, ballot.choice, ballot.updatedAt?.toDate?.().toISOString() || '']);
     });
     const labels = [['like', 'Me gusta'], ['neutral', 'Neutral'], ['dislike', 'No me gusta']];
+    latestVotes = labels.filter(([key]) => survey === 'news-project-pea' || key !== 'neutral').map(([key, label]) => [label, tally[key]]);
     const box = $('vote-results');
     box.replaceChildren();
     const cards = document.createElement('div'); cards.className = 'vote-summary';
@@ -130,7 +135,7 @@ $('load-votes').addEventListener('click', async () => {
     });
     const total = document.createElement('p'); total.textContent = `Total de votos vigentes: ${snap.size}. Los votos se muestran agregados, sin correos ni nombres.`;
     cards.append(total); box.append(cards);
-    $('export-votes').disabled = latestVotes.length === 0;
+    $('export-votes').disabled = snap.empty;
     const batch = writeBatch(db);
     const audit = doc(collection(db, 'systemAudit'));
     batch.set(audit, makeAudit('read_votes', { contentId: survey }));
@@ -142,63 +147,186 @@ $('load-votes').addEventListener('click', async () => {
 
 $('export-votes').addEventListener('click', () => {
   if (!authorized || !latestVotes.length) return;
-  csvDownload(`pea-votos-${$('vote-survey').value}.csv`, [['ID anónimo', 'Opción', 'Fecha'], ...latestVotes]);
+  csvDownload(`pea-votos-${$('vote-survey').value}.csv`, [['Opción', 'Cantidad'], ...latestVotes]);
 });
 
-$('user-lookup-form').addEventListener('submit', async event => {
-  event.preventDefault();
+function directoryRow(item) {
+  const data = item.data();
+  const row = document.createElement('article'); row.className = 'system-user-row';
+  for (const value of [data.visibleName || 'Sin nombre visible', data.rank || 'Usuario', data.publicId || 'ID pendiente']) {
+    const cell = document.createElement('strong'); cell.textContent = value; row.append(cell);
+  }
+  const view = document.createElement('button'); view.type = 'button'; view.textContent = 'VER PERFIL'; view.addEventListener('click', () => showUser(item.id));
+  const options = document.createElement('button'); options.type = 'button'; options.className = 'secondary-system-button'; options.textContent = 'MÁS OPCIONES'; options.addEventListener('click', async () => { await showUser(item.id); const menu = $('user-more-options'); menu.focus(); try { menu.showPicker?.(); } catch {} });
+  row.append(view, options); return row;
+}
+
+async function showUser(uid) {
   if (!authorized) return;
-  const uid = $('target-uid').value.trim();
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(uid)) return announce('user-status', 'El UID no tiene un formato válido.', true);
-  if (uid === actor.uid) return announce('user-status', 'No puedes modificar tu propio rango desde este panel.', true);
-  announce('user-status', 'Buscando perfil…');
   try {
-    const [profile, role] = await Promise.all([getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'adminRoles', uid))]);
-    if (!profile.exists()) { $('user-result').hidden = true; return announce('user-status', 'No existe un perfil público para ese UID.', true); }
-    const data = profile.data();
-    $('target-name').textContent = data.visibleName || data.displayName || 'Sin nombre visible';
-    $('target-rank').textContent = `Rango: ${data.rank || 'Usuario'}`;
-    $('target-bio').textContent = data.bio || 'Sin biografía';
+    const [directory, profile, role, deletion] = await Promise.all([getDoc(doc(db, 'adminUserDirectory', uid)), getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'adminRoles', uid)), getDoc(doc(db, 'accountDeletionRequests', uid))]);
+    if (!directory.exists() || !profile.exists()) throw new Error('No se encontró el registro de esa cuenta.');
+    const data = { ...directory.data(), ...profile.data(), activeGob: role.exists() && role.data().active === true, deletion: deletion.exists() && deletion.data().status === 'pending' ? deletion.data() : null };
+    selectedUser = { uid, ...data };
+    $('target-name').textContent = data.visibleName || 'Sin nombre visible';
+    $('target-rank').textContent = data.rank || 'Usuario';
+    $('target-public-id').textContent = data.publicId || 'ID pendiente';
+    $('target-bio').textContent = data.bio || 'Sin biografía.';
     $('target-uid-display').textContent = uid;
+    $('view-user-profile').dataset.uid = uid;
+    $('user-action-panel').hidden = true; $('user-action-panel').replaceChildren(); $('user-more-options').value = '';
     $('user-result').hidden = false;
-    const activeGob = role.exists() && role.data().active === true;
-    $('grant-gob').disabled = activeGob || data.rank === 'Equipo de Desarrollo' || data.rank === 'GOB';
-    $('revoke-gob').disabled = !activeGob;
-    announce('user-status', activeGob ? 'Cuenta con rango GOB asignado. Puedes restaurar su rango anterior.' : 'Perfil cargado. Solo se muestran datos del perfil público, nunca correo ni credenciales.');
-  } catch (error) { announce('user-status', `No se pudo consultar el perfil (${error.code || 'error'}).`, true); }
+    if (data.deletion) { $('user-more-options').value = 'delete'; $('user-action-panel').hidden = false; renderDeletionCountdown(data.deletion.executeAt.toMillis()); }
+    announce('user-status', `Registro abierto${data.email ? ` · ${data.email}` : ''}.`);
+  } catch (error) { $('user-result').hidden = true; announce('user-status', `No se pudo abrir el registro (${error.code || error.message || 'error'}).`, true); }
+}
+
+async function searchDirectory() {
+  if (!authorized) return;
+  const term = $('target-uid').value.trim();
+  if (userSearchMode === 'list') {
+    $('system-user-list').textContent = 'Cargando lista…';
+    try {
+      const snap = await getDocs(query(collection(db, 'adminUserDirectory'), orderBy('publicId'), limit(100)));
+      const host = $('system-user-list'); host.replaceChildren();
+      const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading';
+      ['NOMBRE VISIBLE', 'RANGO', 'N°ID', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading);
+      snap.forEach(item => host.append(directoryRow(item)));
+      if (snap.empty) host.textContent = 'No hay registros en el directorio. Ejecuta la sincronización inicial de Firebase Functions.';
+      announce('user-status', `Se muestran ${snap.size} registros (máximo 100 por consulta).`);
+    } catch (error) { announce('user-status', `No se pudo cargar la lista (${error.code || 'Functions pendientes o Rules'}).`, true); }
+    return;
+  }
+  if (!term) return announce('user-status', 'Escribe un criterio de búsqueda.', true);
+  $('system-user-list').textContent = 'Buscando…';
+  try {
+    if (userSearchMode === 'uid') {
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(term)) throw new Error('El UID no tiene un formato válido.');
+      const snap = await getDoc(doc(db, 'adminUserDirectory', term));
+      $('system-user-list').replaceChildren();
+      if (snap.exists()) $('system-user-list').append(directoryRow(snap)); else $('system-user-list').textContent = 'No se encontró el UID.';
+      if (snap.exists()) await showUser(snap.id);
+    } else {
+      const field = userSearchMode === 'email' ? 'emailLower' : 'publicId';
+      const value = userSearchMode === 'email' ? term.toLocaleLowerCase('es') : term.toLocaleUpperCase('es');
+      const snap = await getDocs(query(collection(db, 'adminUserDirectory'), where(field, '==', value), limit(20)));
+      const host = $('system-user-list'); host.replaceChildren();
+      if (snap.empty) host.textContent = 'No se encontraron coincidencias.';
+      else { const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading'; ['NOMBRE VISIBLE', 'RANGO', 'N°ID', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading); snap.forEach(item => host.append(directoryRow(item))); }
+    }
+  } catch (error) { announce('user-status', `No se pudo completar la búsqueda (${error.code || error.message || 'error'}).`, true); }
+}
+
+document.querySelectorAll('[data-user-search]').forEach(button => button.addEventListener('click', () => {
+  userSearchMode = button.dataset.userSearch;
+  document.querySelectorAll('[data-user-search]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  const input = $('target-uid'), label = $('user-search-label');
+  const names = { uid: ['UID', 'UID de Firebase Authentication'], email: ['CE', 'Correo electrónico exacto'], publicId: ['N°ID', 'Ejemplo: 0001-ID'] };
+  $('user-lookup-form').hidden = false; $('user-search-label').hidden = userSearchMode === 'list'; $('user-lookup-form').querySelector('button[type="submit"]').hidden = userSearchMode === 'list'; input.value = '';
+  if (names[userSearchMode]) { label.firstChild.textContent = names[userSearchMode][0]; input.placeholder = names[userSearchMode][1]; input.type = userSearchMode === 'email' ? 'email' : 'search'; }
+  if (userSearchMode === 'list') searchDirectory();
+}));
+$('user-lookup-form').addEventListener('submit', event => { event.preventDefault(); searchDirectory(); });
+$('backfill-users').addEventListener('click', async () => {
+  if (!authorized) return;
+  announce('user-status', 'Sincronizando registros existentes con el directorio…');
+  try { const result = await httpsCallable(functions, 'backfillAdminUserDirectory')(); announce('user-status', `Sincronización terminada. Registros nuevos: ${result.data.processed}.`); if (userSearchMode === 'list') await searchDirectory(); }
+  catch (error) { announce('user-status', `No se pudo sincronizar. Despliega primero Firebase Functions (${error.code || 'error'}).`, true); }
+});
+$('view-user-profile').addEventListener('click', () => {
+  if (!selectedUser) return;
+  if (selectedUser.deletion) { $('user-more-options').value = 'delete'; renderDeletionCountdown(selectedUser.deletion.executeAtMillis || selectedUser.deletion.executeAt.toMillis()); return; }
+  const panel = $('user-action-panel'); panel.replaceChildren(Object.assign(document.createElement('h3'), { textContent: `Perfil de ${selectedUser.visibleName || 'usuario'}` }));
+  const bio = document.createElement('p'); bio.textContent = selectedUser.bio || 'Sin biografía.'; panel.append(bio);
+  const social = Array.isArray(selectedUser.socialLinks) ? selectedUser.socialLinks : [];
+  social.forEach((value, index) => { try { const url = new URL(value); if (url.protocol === 'https:' || url.protocol === 'http:') { const link = document.createElement('a'); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = `Red social ${index + 1}`; panel.append(link); } } catch {} });
+  panel.hidden = false;
 });
 
-async function changeGob(grant) {
-  if (!authorized) return;
-  const uid = $('target-uid').value.trim();
-  const profileRef = doc(db, 'publicProfiles', uid);
-  const roleRef = doc(db, 'adminRoles', uid);
-  const auditRef = doc(collection(db, 'systemAudit'));
+$('user-more-options').addEventListener('change', async event => {
+  if (!selectedUser || !authorized) return;
+  if (selectedUser.deletion && event.target.value !== 'delete') { event.target.value = 'delete'; renderDeletionCountdown(selectedUser.deletion.executeAtMillis || selectedUser.deletion.executeAt.toMillis()); return; }
+  const panel = $('user-action-panel'); panel.replaceChildren(); panel.hidden = false;
+  const choice = event.target.value;
+  if (choice === 'movements') {
+    panel.append(Object.assign(document.createElement('h3'), { textContent: 'Movimientos de la cuenta' }));
+    const entries = [];
+    for (const survey of ['update-1-27-11', 'update-1-28-11', 'news-project-pea']) {
+      const ballot = await getDoc(doc(db, 'votes', survey, 'ballots', selectedUser.uid));
+      if (ballot.exists()) entries.push(`${survey}: ${ballot.data().choice} · ${ballot.data().updatedAt?.toDate?.().toLocaleString('es-AR') || 'fecha pendiente'}`);
+    }
+    const text = document.createElement('p'); text.textContent = entries.length ? entries.join(' · ') : 'No hay votos identificados para esta cuenta. Los votos realizados como usuario anónimo no pueden vincularse al perfil. Todavía no existe un sistema de comentarios.'; panel.append(text);
+  } else if (choice === 'rank') {
+    const label = document.createElement('label'); label.textContent = 'Nuevo rango ';
+    const select = document.createElement('select'); select.id = 'target-rank-select';
+    ['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'Padre', 'GOB'].forEach(rank => select.add(new Option(rank, rank)));
+    select.value = selectedUser.rank === 'Equipo de Desarrollo' ? 'Usuario' : selectedUser.rank;
+    const save = document.createElement('button'); save.type = 'button'; save.textContent = 'GUARDAR RANGO'; save.addEventListener('click', setUserRank);
+    label.append(select); panel.append(label, save);
+    if (selectedUser.rank === 'Equipo de Desarrollo') { save.disabled = true; panel.append(Object.assign(document.createElement('p'), { textContent: 'El rango del Equipo de Desarrollo está protegido y no puede asignarse ni modificarse aquí.' })); }
+  } else if (choice === 'delete') renderDeleteConfirmation(panel);
+});
+
+async function setUserRank() {
+  const uid = selectedUser?.uid, rank = $('target-rank-select')?.value;
+  if (!uid || !rank || uid === DEV_UID || selectedUser.rank === 'Equipo de Desarrollo') return announce('user-status', 'No se puede cambiar el rango de esta cuenta.', true);
+  const profileRef = doc(db, 'publicProfiles', uid), roleRef = doc(db, 'adminRoles', uid), auditRef = doc(collection(db, 'systemAudit'));
   try {
     const [profile, role] = await Promise.all([getDoc(profileRef), getDoc(roleRef)]);
     if (!profile.exists()) throw new Error('No existe el perfil.');
-    const batch = writeBatch(db);
-    if (grant) {
-      const currentRank = profile.data().rank || 'Usuario';
-      if (!['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'Padre'].includes(currentRank)) throw new Error('Solo se puede asignar GOB a un rango estándar.');
-      if (role.exists() && role.data().active) throw new Error('La cuenta ya tiene GOB.');
+    const batch = writeBatch(db), currentRank = profile.data().rank || 'Usuario';
+    if (rank === 'GOB') {
+      if (currentRank === 'GOB' && role.exists() && role.data().active) throw new Error('La cuenta ya tiene este rango.');
       batch.set(roleRef, { uid, active: true, previousRank: currentRank, grantedBy: actor.uid, grantedAt: serverTimestamp(), updatedAt: serverTimestamp() });
       batch.update(profileRef, { rank: 'GOB', developerBadge: false, updatedAt: serverTimestamp() });
       batch.set(auditRef, makeAudit('grant_gob', { targetUid: uid }));
     } else {
-      if (!role.exists() || !role.data().active || profile.data().rank !== 'GOB') throw new Error('No hay una asignación GOB activa que pueda restaurarse.');
-      const previousRank = role.data().previousRank;
-      batch.update(roleRef, { active: false, revokedBy: actor.uid, updatedAt: serverTimestamp() });
-      batch.update(profileRef, { rank: previousRank, developerBadge: false, updatedAt: serverTimestamp() });
-      batch.set(auditRef, makeAudit('revoke_gob', { targetUid: uid }));
+      if (!STANDARD_RANKS.includes(rank)) throw new Error('Rango no permitido.');
+      if (currentRank === 'GOB') {
+        if (!role.exists() || !role.data().active) throw new Error('No se encontró la asignación GOB activa.');
+        batch.update(roleRef, { active: false, revokedBy: actor.uid, updatedAt: serverTimestamp() });
+      }
+      batch.update(profileRef, { rank, developerBadge: false, updatedAt: serverTimestamp() });
+      batch.set(auditRef, makeAudit(currentRank === 'GOB' ? 'revoke_gob' : 'set_rank', { targetUid: uid }));
     }
-    await batch.commit();
-    $('user-lookup-form').requestSubmit();
-    announce('user-status', grant ? 'Rango GOB asignado. Se guardó el rango previo para poder restaurarlo.' : 'Rango anterior restaurado.');
-  } catch (error) { announce('user-status', `No se pudo completar el cambio: ${error.message || error.code || 'error'}`, true); }
+    await batch.commit(); await showUser(uid); announce('user-status', `Rango actualizado: ${rank}. El cambio quedó en el registro de actividad.`);
+  } catch (error) { announce('user-status', `No se pudo actualizar el rango (${error.code || error.message || 'error'}).`, true); }
 }
-$('grant-gob').addEventListener('click', () => changeGob(true));
-$('revoke-gob').addEventListener('click', () => changeGob(false));
+
+function renderDeleteConfirmation(panel) {
+  panel.append(Object.assign(document.createElement('h3'), { textContent: 'Eliminar cuenta con espera de seguridad' }));
+  panel.append(Object.assign(document.createElement('p'), { textContent: 'La cuenta y sus datos se eliminarán después de cinco minutos. Para programarlo, confirma nuevamente la contraseña de tu cuenta de desarrollo. Podrás cancelar mientras la solicitud siga pendiente.' }));
+  const status = document.createElement('p'); status.id = 'deletion-countdown'; status.setAttribute('role', 'status'); panel.append(status);
+  const password = document.createElement('input'); password.id = 'deletion-password'; password.type = 'password'; password.autocomplete = 'current-password'; password.placeholder = 'Contraseña de la cuenta de desarrollo';
+  const schedule = document.createElement('button'); schedule.type = 'button'; schedule.textContent = 'CONFIRMAR Y PROGRAMAR';
+  schedule.addEventListener('click', async () => {
+    try {
+      if (!actor?.email || !password.value) throw new Error('La cuenta de desarrollo debe iniciar con correo y contraseña.');
+      await reauthenticateWithCredential(actor, EmailAuthProvider.credential(actor.email, password.value)); password.value = '';
+      const result = await httpsCallable(functions, 'scheduleAccountDeletion')({ targetUid: selectedUser.uid });
+      selectedUser.deletion = { executeAtMillis: result.data.executeAt };
+      beginDeletionCountdown(result.data.executeAt); announce('user-status', 'Eliminación programada. Puedes cancelarla durante la cuenta regresiva.');
+    } catch (error) { announce('user-status', `No se programó la eliminación (${error.code || error.message || 'error'}).`, true); }
+  });
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'secondary-system-button'; cancel.textContent = 'CANCELAR ELIMINACIÓN'; cancel.hidden = true;
+  cancel.addEventListener('click', async () => { try { await httpsCallable(functions, 'cancelAccountDeletion')({ targetUid: selectedUser.uid }); clearInterval(deletionTimer); status.textContent = 'Eliminación cancelada.'; cancel.hidden = true; selectedUser.deletion = null; } catch (error) { announce('user-status', `No se pudo cancelar (${error.code || error.message}).`, true); } });
+  panel.append(password, schedule, cancel); panel.dataset.cancelButton = 'true'; panel._cancelButton = cancel; panel._countdown = status;
+}
+
+function beginDeletionCountdown(executeAt) {
+  const panel = $('user-action-panel'), status = panel._countdown || $('deletion-countdown'), cancel = panel._cancelButton || $('cancel-pending-deletion');
+  if (cancel) cancel.hidden = false; clearInterval(deletionTimer);
+  const tick = () => { const seconds = Math.max(0, Math.ceil((executeAt - Date.now()) / 1000)); status.textContent = seconds ? `La cuenta se eliminará en ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.` : 'Solicitud vencida; el proceso de eliminación del servidor ya puede ejecutarse.'; if (!seconds) clearInterval(deletionTimer); };
+  tick(); deletionTimer = setInterval(tick, 1000);
+}
+
+function renderDeletionCountdown(executeAt) {
+  const panel = $('user-action-panel'); panel.replaceChildren(Object.assign(document.createElement('h3'), { textContent: 'Eliminación pendiente' }));
+  const status = document.createElement('p'); status.id = 'deletion-countdown'; status.setAttribute('role', 'status');
+  const cancel = document.createElement('button'); cancel.id = 'cancel-pending-deletion'; cancel.type = 'button'; cancel.textContent = 'CANCELAR ELIMINACIÓN'; cancel.className = 'secondary-system-button';
+  cancel.addEventListener('click', async () => { try { await httpsCallable(functions, 'cancelAccountDeletion')({ targetUid: selectedUser.uid }); clearInterval(deletionTimer); status.textContent = 'Eliminación cancelada.'; cancel.hidden = true; selectedUser.deletion = null; } catch (error) { announce('user-status', `No se pudo cancelar (${error.code || error.message}).`, true); } });
+  panel.append(status, cancel); panel._countdown = status; panel._cancelButton = cancel; beginDeletionCountdown(executeAt);
+}
 
 const editor = $('visual-editor');
 const editorHtml = () => codeMode ? $('code-editor').value : editor.innerHTML;
@@ -407,7 +535,15 @@ function renderSystemNotifications(snapshot) {
     const heading = document.createElement('h3'); heading.textContent = data.title || 'Aviso del portal';
     const body = document.createElement('p'); body.textContent = data.body || '';
     const meta = document.createElement('small'); meta.textContent = `${data.pageId || 'Portal'} · ${data.createdAt?.toDate?.().toLocaleString('es-AR') || 'Fecha pendiente'}`;
-    card.append(heading, body, meta); list.append(card);
+    const linkInfo = document.createElement('small'); linkInfo.textContent = data.targetPath ? `Enlace interno: ${data.targetPath}` : 'Sin enlace interno';
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'secondary-system-button'; edit.textContent = 'EDITAR AVISO';
+    edit.addEventListener('click', () => {
+      $('notification-id').value = item.id; $('notification-title').value = data.title || ''; $('notification-body').value = data.body || '';
+      $('notification-page').value = data.pageId || 'system'; $('notification-target').value = data.targetPath || '';
+      $('notification-link-label').value = data.linkLabel || 'VER MÁS'; $('save-notification').textContent = 'GUARDAR CAMBIOS';
+      $('notification-title').focus();
+    });
+    card.append(heading, body, meta, linkInfo, edit); list.append(card);
   });
   host.append(list);
 }
@@ -417,6 +553,52 @@ $('load-notifications').addEventListener('click', async () => {
   try { renderSystemNotifications(await getDocs(query(collection(db, 'siteNotifications'), orderBy('createdAt', 'desc'), limit(100)))); }
   catch (error) { announce('system-notification-results', `No se pudieron cargar los avisos (${error.code || 'error'}).`, true); }
 });
+
+$('clear-notification').addEventListener('click', () => { $('notification-form').reset(); $('notification-id').value = ''; $('notification-link-label').value = 'VER MÁS'; $('save-notification').textContent = 'PUBLICAR AVISO'; });
+$('notification-form').addEventListener('submit', async event => {
+  event.preventDefault(); if (!authorized || !actor) return;
+  const id = $('notification-id').value;
+  const notification = {
+    title: $('notification-title').value.trim(), body: $('notification-body').value.trim(),
+    pageId: $('notification-page').value, targetPath: $('notification-target').value,
+    linkLabel: $('notification-link-label').value.trim() || 'VER MÁS'
+  };
+  if (!notification.title || !notification.body) return announce('system-notification-results', 'Completa un título y un texto.', true);
+  try {
+    const batch = writeBatch(db), audit = doc(collection(db, 'systemAudit'));
+    if (id) batch.update(doc(db, 'siteNotifications', id), { ...notification, updatedAt: serverTimestamp(), updatedBy: actor.uid });
+    else batch.set(doc(collection(db, 'siteNotifications')), { ...notification, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: actor.uid });
+    batch.set(audit, makeAudit(id ? 'update_notification' : 'create_notification', { pageId: notification.pageId }));
+    await batch.commit(); $('clear-notification').click(); $('load-notifications').click();
+    announce('system-notification-results', id ? 'Aviso actualizado y registrado.' : 'Aviso publicado y registrado.');
+  } catch (error) { announce('system-notification-results', `No se pudo guardar el aviso (${error.code || 'revisa Firestore Rules'}).`, true); }
+});
+
+const globalModeButtons = [...document.querySelectorAll('[data-global-mode]')];
+async function refreshGlobalMode() {
+  if (!authorized) return;
+  try {
+    const snap = await getDoc(doc(db, 'siteStatus', 'global'));
+    const mode = snap.exists() ? snap.data().mode || 'normal' : 'normal';
+    $('global-mode-status').textContent = `Modo global actual: ${({ normal: 'Normal', shielded: 'Blindado', update: 'Update', lockdown: 'Lockdown' })[mode] || mode}.`;
+    globalModeButtons.forEach(button => { const active = button.dataset.globalMode === mode; button.setAttribute('aria-pressed', String(active)); button.classList.toggle('is-active', active); });
+  } catch (error) { announce('global-mode-status', `No se pudo consultar el estado global (${error.code || 'Rules'}).`, true); }
+}
+globalModeButtons.forEach(button => button.addEventListener('click', async () => {
+  if (!authorized || !actor) return;
+  const requested = button.dataset.globalMode;
+  const currentSnap = await getDoc(doc(db, 'siteStatus', 'global'));
+  const currentMode = currentSnap.exists() ? currentSnap.data().mode : 'normal';
+  const nextMode = currentMode === requested ? 'normal' : requested;
+  const confirmation = nextMode === 'lockdown' ? 'LOCKDOWN cerrará la sesión de las demás cuentas del sitio y bloqueará su acceso hasta desactivarlo. ¿Confirmas esta acción crítica?' : nextMode === 'update' ? 'El Modo Update mostrará una pantalla de mantenimiento a todos excepto al Equipo de Desarrollo. ¿Confirmas?' : nextMode === 'shielded' ? 'El Modo Blindado bloqueará temporalmente la interacción y las funciones del portal. ¿Confirmas?' : '¿Desactivar el modo global y volver a Normal?';
+  if (!confirm(confirmation)) return;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'siteStatus', 'global'), { mode: nextMode, changedBy: actor.uid, updatedAt: serverTimestamp() });
+    batch.set(doc(collection(db, 'systemAudit')), makeAudit('mode_change', { mode: nextMode }));
+    await batch.commit(); await refreshGlobalMode();
+  } catch (error) { announce('global-mode-status', `No se pudo cambiar el modo (${error.code || 'Rules'}).`, true); }
+}));
 
 $('load-audit').addEventListener('click', async () => {
   if (!authorized) return;
