@@ -19,7 +19,7 @@ service cloud.firestore {
     }
     function validSettings(settings) {
       return settings is map
-        && settings.keys().hasOnly(['theme','font','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds'])
+        && settings.keys().hasOnly(['theme','font','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds','addressAs'])
         && (!('theme' in settings) || settings.theme in ['light','dark','system'])
         && (!('font' in settings) || settings.font in ['sans','serif','dyslexic'])
         && (!('notifications' in settings) || settings.notifications is bool)
@@ -33,7 +33,28 @@ service cloud.firestore {
         && (!('animations' in settings) || settings.animations is bool)
         && (!('language' in settings) || settings.language in ['es','en','pt'])
         && (!('browserPush' in settings) || settings.browserPush is bool)
-        && (!('notificationReadIds' in settings) || (settings.notificationReadIds is list && settings.notificationReadIds.size() <= 200));
+        && (!('notificationReadIds' in settings) || (settings.notificationReadIds is list && settings.notificationReadIds.size() <= 200))
+        && (!('addressAs' in settings) || settings.addressAs in ['hombre','mujer','otro']);
+    }
+    function validProfileGif(data) {
+      return !('bioGifUrl' in data)
+        || data.bioGifUrl == ''
+        || (data.rank == 'Equipo de Desarrollo'
+          && data.bioGifUrl is string
+          && data.bioGifUrl.size() <= 2048
+          && data.bioGifUrl.matches('^https://(media\\.giphy\\.com|i\\.giphy\\.com)/.*\\.gif$'));
+    }
+    function safeProfileCounters(userId) {
+      let profilePath = /databases/$(database)/documents/publicProfiles/$(userId);
+      return exists(profilePath)
+        ? ((!('followersCount' in get(profilePath).data)
+            ? (!('followersCount' in request.resource.data) || request.resource.data.followersCount == 0)
+            : ('followersCount' in request.resource.data && request.resource.data.followersCount == get(profilePath).data.followersCount))
+          && (!('followingCount' in get(profilePath).data)
+            ? (!('followingCount' in request.resource.data) || request.resource.data.followingCount == 0)
+            : ('followingCount' in request.resource.data && request.resource.data.followingCount == get(profilePath).data.followingCount)))
+        : ((!('followersCount' in request.resource.data) || request.resource.data.followersCount == 0)
+          && (!('followingCount' in request.resource.data) || request.resource.data.followingCount == 0));
     }
     function validSocialLink(value) {
       return value is string && value.size() <= 2048 && value.matches('^https?://.+$');
@@ -79,7 +100,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt','publicId'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','publicId','followersCount','followingCount'])
+        && safeProfileCounters(userId)
         && (exists(/databases/$(database)/documents/publicProfiles/$(userId))
           ? (('publicId' in resource.data)
             ? ('publicId' in request.resource.data && request.resource.data.publicId == resource.data.publicId)
@@ -89,7 +111,9 @@ service cloud.firestore {
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50
         && request.resource.data.bio is string
-        && request.resource.data.bio.size() <= 300
+        && (request.resource.data.rank == 'Equipo de Desarrollo' ? request.resource.data.bio.size() <= 500 : request.resource.data.bio.size() <= 300)
+        && (!('addressAs' in request.resource.data) || request.resource.data.addressAs in ['','hombre','mujer','otro'])
+        && validProfileGif(request.resource.data)
         && validSocialLinks(request.resource.data.socialLinks)
         && request.resource.data.badges is list
         && request.resource.data.badges.size() <= 2
@@ -97,7 +121,7 @@ service cloud.firestore {
           ? isDeveloper(request.auth.uid) && request.resource.data.developerBadge == true
             && request.resource.data.badges.hasAll(['developer'])
             && request.resource.data.badges.hasOnly(['developer','gob'])
-          : request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
+          : request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
             && request.resource.data.developerBadge == false
             && request.resource.data.badges.size() == 0)
         && (!isReservedDeveloperName(request.resource.data.visibleName)
@@ -118,7 +142,7 @@ service cloud.firestore {
         && request.auth.uid != userId
         && resource.data.rank == 'GOB'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
-        && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
+        && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
         && request.resource.data.developerBadge == false
         && request.resource.data.updatedAt == request.time
         && get(/databases/$(database)/documents/adminRoles/$(userId)).data.active == true
@@ -127,7 +151,7 @@ service cloud.firestore {
         && isDevelopmentTeam()
         && request.auth.uid != userId
         && resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
-        && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
+        && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
         && request.resource.data.developerBadge == false
         && request.resource.data.updatedAt == request.time;
@@ -136,7 +160,8 @@ service cloud.firestore {
         && resource.data.rank == 'GOB'
         && request.resource.data.rank == 'GOB'
         && request.resource.data.developerBadge == false
-        && request.resource.data.keys().hasOnly(['visibleName','bio','socialLinks','rank','developerBadge','badges','updatedAt','publicId'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','publicId','followersCount','followingCount'])
+        && safeProfileCounters(userId)
         && (!('publicId' in resource.data)
           ? !('publicId' in request.resource.data)
           : ('publicId' in request.resource.data && request.resource.data.publicId == resource.data.publicId))
@@ -146,6 +171,8 @@ service cloud.firestore {
         && !isReservedDeveloperName(request.resource.data.visibleName)
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 300
+        && (!('addressAs' in request.resource.data) || request.resource.data.addressAs in ['','hombre','mujer','otro'])
+        && validProfileGif(request.resource.data)
         && validSocialLinks(request.resource.data.socialLinks)
         && request.resource.data.badges is list
         && request.resource.data.badges.size() == 0;
@@ -201,7 +228,7 @@ service cloud.firestore {
         && request.resource.data.parentUid == request.auth.uid
         && request.resource.data.status == 'active'
         && request.resource.data.acceptedAt == request.time
-        && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.rank in ['Padre','Adulto','Equipo de Desarrollo']
+        && get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.rank in ['Adulto','Equipo de Desarrollo']
         && get(/databases/$(database)/documents/publicProfiles/$(resource.data.studentUid)).data.rank == 'Estudiante'
         && resource.data.studentEmail != request.auth.token.email;
       allow delete: if request.auth != null
@@ -232,7 +259,7 @@ service cloud.firestore {
       allow create, update: if signedIn()
         && siteMode() == 'normal'
         && request.auth.uid == uid
-        && contentId in ['update-1-27-11', 'update-1-28-11', 'news-project-pea']
+        && contentId in ['update-1-27-11', 'update-1-28-11', 'update-1-29-11', 'news-project-pea']
         && request.resource.data.keys().hasOnly(['uid','choice','updatedAt'])
         && request.resource.data.uid == uid
         && request.resource.data.choice is string
@@ -242,6 +269,43 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow get, list: if isDevelopmentTeam();
       allow delete: if isDevelopmentTeam();
+    }
+    match /profileFollows/{followId} {
+      allow get, list: if request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && (resource.data.followerUid == request.auth.uid || resource.data.targetUid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && siteMode() == 'normal'
+        && request.resource.data.keys().hasOnly(['followerUid','targetUid','createdAt'])
+        && request.resource.data.followerUid == request.auth.uid
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid != request.auth.uid
+        && followId == request.auth.uid + '_' + request.resource.data.targetUid
+        && exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/publicProfiles/$(request.resource.data.targetUid))
+        && request.resource.data.createdAt == request.time;
+      allow delete: if request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && resource.data.followerUid == request.auth.uid;
+      allow update: if false;
+    }
+    match /profileReports/{reportId} {
+      allow get: if isDevelopmentTeam();
+      allow list: if isDevelopmentTeam();
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['reporterUid','targetUid','reason','detail','createdAt'])
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid != request.auth.uid
+        && reportId == request.auth.uid + '_' + request.resource.data.targetUid
+        && request.resource.data.reason in ['Nombre Inadecuado','Imágenes +18','Incitaciones a la Violencia','Enlaces Peligrosos','Otro']
+        && request.resource.data.detail is string
+        && request.resource.data.detail.size() <= 500
+        && (request.resource.data.reason == 'Otro' ? request.resource.data.detail.size() > 0 : request.resource.data.detail == '')
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(request.resource.data.targetUid));
+      allow update, delete: if false;
     }
     match /adminRoles/{targetUid} {
       allow get, list: if isDevelopmentTeam();
@@ -305,7 +369,7 @@ service cloud.firestore {
         && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
         && (!('targetUid' in request.resource.data) || request.resource.data.targetUid is string)
         && (!('pageId' in request.resource.data) || request.resource.data.pageId is string)
-        && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','news-project-pea'])
+        && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','update-1-29-11','news-project-pea'])
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['normal','shielded','update','lockdown'])
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;

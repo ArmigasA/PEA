@@ -13,7 +13,7 @@
   <header class="header">
     <div class="head-inner">
       <div class="head-row">
-        <a class="site-name" href="./"><img class="header-logo" src="portal-educativo.png" alt="">Portal Educativo Armiguense</a>
+        <a class="site-name" href="./"><img class="header-logo" src="Banner.png" alt="Portal Educativo Armiguense">Portal Educativo Armiguense</a>
         <nav class="nav" aria-label="Administración de perfil">
           <a href="perfil/">SOBRE MI</a><a href="funciones/">FUNCIONES+</a><a href="system/" aria-current="page">SYSTEM</a><a href="configuracion/">CONFIGURACIÓN</a>
           <button id="system-signout" class="system-signout" type="button"><span aria-hidden="true">↪</span> CERRAR SESIÓN</button><span id="system-signout-status" class="system-signout-status" role="status" aria-live="polite"></span>
@@ -38,13 +38,13 @@
         <button type="button" data-system-panel="votes" aria-selected="false">VOTACIONES</button>
         <button type="button" data-system-panel="notifications" aria-selected="false">NOTIFICACIONES</button>
         <button type="button" data-system-panel="audit" aria-selected="false">REGISTRO DE ACTIVIDAD</button>
-        <button type="button" data-system-panel="security" aria-selected="false">CENTRO DE SEGURIDAD</button>
+        <button type="button" data-system-panel="security" aria-selected="false">CENTRO DE SEGURIDAD</button><button type="button" data-system-panel="reports" aria-selected="false">REPORTES DE PERFILES</button>
       </nav>
 
       <section class="system-panel" id="system-votes" hidden>
         <div class="system-panel-heading"><div><span class="system-kicker">OPINIÓN DE LA COMUNIDAD</span><h2>Votos recibidos</h2></div><span class="system-readonly">LECTURA INTERNA</span></div>
         <p>Bienvenido/a al panel de Votaciones. Aca podrás ver individualmente el Reconteo (hasta la Fecha) de votos realizados en cada encuesta. Tener en cuenta que "No se muestran" quienes votan (Dirigirse al Registro de Usuarios para eso).</p>
-        <div class="system-inline-controls"><label>Encuesta<select id="vote-survey"><option value="update-1-28-11">Actualización 1.28.11</option><option value="update-1-27-11">Actualización 1.27.11</option><option value="news-project-pea">Noticia Proyecto PEA</option></select></label><button id="load-votes" type="button">CONSULTAR VOTOS</button><button id="export-votes" class="secondary-system-button" type="button" disabled>DESCARGAR RESUMEN CSV</button></div>
+        <div class="system-inline-controls"><label>Encuesta<select id="vote-survey"><option value="update-1-29-11">Actualización 1.29.11</option><option value="update-1-28-11">Actualización 1.28.11</option><option value="update-1-27-11">Actualización 1.27.11</option><option value="news-project-pea">Noticia Proyecto PEA</option></select></label><button id="load-votes" type="button">CONSULTAR VOTOS</button><button id="export-votes" class="secondary-system-button" type="button" disabled>DESCARGAR RESUMEN CSV</button></div>
         <div id="vote-results" aria-live="polite"><p class="system-empty">Elige una encuesta y consulta sus resultados.</p></div>
       </section>
 
@@ -94,7 +94,7 @@
         <div class="system-inline-controls"><button id="load-audit" type="button">ACTUALIZAR REGISTRO</button><button id="export-audit" class="secondary-system-button" type="button" disabled>DESCARGAR REGISTRO CSV</button></div>
         <div id="audit-results" aria-live="polite"><p class="system-empty">Carga el registro para ver acciones recientes.</p></div>
       </section>
-      <section class="system-panel" id="system-security" hidden>
+      <section class="system-panel" id="system-reports" hidden><div class="system-panel-heading"><div><span class="system-kicker">MODERACIÓN DE PERFILES</span><h2>Reportes recibidos</h2></div><span class="system-readonly">SOLO DESARROLLO</span></div><p>Los reportes son privados. Esta vista muestra los últimos 100 recibidos.</p><button id="load-profile-reports" type="button">CARGAR REPORTES</button><div id="profile-report-list" class="profile-report-list" aria-live="polite"><p class="system-empty">Carga los reportes para revisar los avisos de la comunidad.</p></div><p id="profile-reports-status" class="system-feedback" role="status" aria-live="polite"></p></section><section class="system-panel" id="system-security" hidden>
         <div class="system-panel-heading"><div><span class="system-kicker">CENTRO DE SEGURIDAD</span><h2>Funciones Administrativas</h2></div><span class="system-readonly">SOLO EQUIPO</span></div>
         <p>Atención: Tenga en cuenta que las siguientes funciones pueden ocasionar problemas en el desarrollo o a la Experiencia personal de usuarios. Muchas Gracias.</p>
         <div class="admin-mode-grid"><button type="button" data-global-mode="shielded">MODO BLINDADO</button><button type="button" data-global-mode="update">MODO UPDATE</button><button type="button" data-global-mode="lockdown" class="danger-button">LOCKDOWN</button></div>
@@ -105,7 +105,7 @@
         <p id="global-mode-status" class="system-feedback" role="status" aria-live="polite"></p>
       </section>
     </div>
-  </main>
+  </main><footer class="footer"><div class="footer-main"><div class="footer-brand"><img class="footer-logo" src="Banner.png" alt="Banner del Portal Educativo Armiguense"><strong>Portal Educativo Armiguense</strong></div><div class="footer-links"><a href="mailto:armigas.aa@gmail.com">Gmail</a></div></div><div class="footer-bottom"><div class="contact-grid"><span><b>Celular</b><span>Actualmente no hay Número a Disposición Pública</span></span><span><b>Gmail</b><a href="mailto:armigas.aa@gmail.com">armigas.aa@gmail.com (Lunes a Viernes 8:00 a 20:00)</a></span><span><b>Dirección</b><span>Dpto. Armiguense Development, Banda Norte, Río Cuarto, Córdoba, Argentina (X5800).</span></span><span><b>Creado por</b><span>Equipo de Desarrollo (Development Armiguense Group) y Terceros.</span></span></div><small>Todos los derechos reservados 2026ⓒ</small></div></footer>
   <script src="site.js" defer></script><script type="module" src="auth-session.js"></script><script type="module" src="system.js"></script><script type="module" src="visual-effects.js"></script>
 <script type="module" src="site-status.js"></script></body>
 </html>

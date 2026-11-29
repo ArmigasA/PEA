@@ -3,7 +3,7 @@ import {onAuthStateChanged,sendEmailVerification,reload,getIdToken} from 'https:
 import {collection,doc,getDoc,getDocs,query,where,updateDoc,serverTimestamp,writeBatch} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 const $=id=>document.getElementById(id);let user=null,rank='';
-const adultRanks=new Set(['Padre','Adulto','Equipo de Desarrollo']);
+const adultRanks=new Set(['Adulto','Equipo de Desarrollo']);
 const message=(text,error=false)=>{$('parental-status').textContent=text;$('parental-status').classList.toggle('is-error',error)};
 function card(title,description,actionText,action,extraText,extraAction){const el=document.createElement('article');el.className='profile-info parental-link-card';const h=document.createElement('h3');h.textContent=title;const p=document.createElement('p');p.textContent=description;el.append(h,p);if(action){const b=document.createElement('button');b.type='button';b.textContent=actionText;b.addEventListener('click',action);el.append(b)}if(extraAction){const b=document.createElement('button');b.type='button';b.textContent=extraText;b.addEventListener('click',extraAction);el.append(b)}return el}
 function randomCode(){const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);return [...bytes].map(value=>value.toString(16).padStart(2,'0')).join('')}
@@ -11,7 +11,7 @@ async function refresh(){
   try{
     const snap=await getDoc(doc(db,'publicProfiles',user.uid));if(!snap.exists()){message('Primero completa y guarda tu perfil con el rango correspondiente.',true);return}
     rank=snap.data().rank||'';const adult=adultRanks.has(rank),student=rank==='Estudiante';
-    if(!adult&&!student){$('parental-content').hidden=true;message('Este panel está disponible para los rangos Padre, Adulto, Equipo de Desarrollo y Estudiante.',true);return}
+    if(!adult&&!student){$('parental-content').hidden=true;message('Este panel está disponible para los rangos Adulto, Desarrollador y Estudiante.',true);return}
     $('parental-content').hidden=false;$('adult-panel').hidden=!adult;$('student-panel').hidden=!student;
     $('email-verification-panel').hidden=user.emailVerified;$('create-invite').disabled=!user.emailVerified;$('claim-link').disabled=!user.emailVerified;
     if(!user.emailVerified){message('Verifica el correo de esta cuenta para usar la vinculación.');return}

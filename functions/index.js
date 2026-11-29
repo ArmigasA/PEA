@@ -11,6 +11,48 @@ const auth = getAuth();
 const DEVELOPER_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
 const STANDARD_RANKS = ['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'Padre'];
 
+exports.syncPublicFollowCounts = onDocumentWritten('profileFollows/{followId}', async event => {
+  const before = event.data?.before;
+  const after = event.data?.after;
+  if (!before || !after || before.exists === after.exists) return;
+  const changed = after.exists ? after.data() : before.data();
+  const followerUid = changed.followerUid;
+  const targetUid = changed.targetUid;
+  if (!followerUid || !targetUid || followerUid === targetUid) return;
+  const active = after.exists;
+  const eventTime = Timestamp.fromDate(new Date(event.time));
+  const ledgerRef = db.doc(`profileFollowLedger/${event.params.followId}`);
+  const followerRef = db.doc(`publicProfiles/${followerUid}`);
+  const targetRef = db.doc(`publicProfiles/${targetUid}`);
+  await db.runTransaction(async tx => {
+    const [ledger, follower, target] = await Promise.all([tx.get(ledgerRef), tx.get(followerRef), tx.get(targetRef)]);
+    const previous = ledger.exists ? ledger.data() : null;
+    if (previous?.eventTime && previous.eventTime.toMillis() >= eventTime.toMillis()) return;
+    if (Boolean(previous?.active) !== active) {
+      const delta = active ? 1 : -1;
+      if (follower.exists) tx.set(followerRef, { followingCount: Math.max(0, Number(follower.data().followingCount || 0) + delta) }, { merge: true });
+      if (target.exists) tx.set(targetRef, { followersCount: Math.max(0, Number(target.data().followersCount || 0) + delta) }, { merge: true });
+    }
+    tx.set(ledgerRef, { followerUid, targetUid, active, eventTime, updatedAt: FieldValue.serverTimestamp() });
+  });
+});
+
+exports.cleanupDeletedProfileFollows = onDocumentWritten('publicProfiles/{uid}', async event => {
+  if (!event.data?.before?.exists || event.data?.after?.exists) return;
+  const uid = event.params.uid;
+  const [asFollower, asTarget] = await Promise.all([
+    db.collection('profileFollows').where('followerUid', '==', uid).get(),
+    db.collection('profileFollows').where('targetUid', '==', uid).get()
+  ]);
+  const refs = new Map([...asFollower.docs, ...asTarget.docs].map(item => [item.id, item.ref]));
+  const list = [...refs.values()];
+  for (let offset = 0; offset < list.length; offset += 450) {
+    const batch = db.batch();
+    list.slice(offset, offset + 450).forEach(ref => batch.delete(ref));
+    await batch.commit();
+  }
+});
+
 function requireDeveloper(request) {
   if (!request.auth || request.auth.uid !== DEVELOPER_UID || request.auth.token.firebase?.sign_in_provider === 'anonymous') {
     throw new HttpsError('permission-denied', 'Acceso reservado al Equipo de Desarrollo.');

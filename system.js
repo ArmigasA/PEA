@@ -30,7 +30,7 @@ function announce(id, message, error = false) {
 
 function showPanel(name) {
   panels.forEach(button => button.setAttribute('aria-selected', String(button.dataset.systemPanel === name)));
-  ['votes', 'users', 'editor', 'notifications', 'audit', 'security'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
+  ['votes', 'users', 'editor', 'notifications', 'audit', 'security', 'reports'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
 }
 
 function lock(message) {
@@ -72,6 +72,43 @@ onAuthStateChanged(auth, async current => {
 panels.forEach(button => button.addEventListener('click', () => {
   if (authorized) showPanel(button.dataset.systemPanel);
 }));
+
+$('load-profile-reports')?.addEventListener('click', async () => {
+  if (!authorized) return;
+  const button = $('load-profile-reports'), list = $('profile-report-list');
+  button.disabled = true;
+  list.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'Consultando reportes…' }));
+  try {
+    const reports = await getDocs(query(collection(db, 'profileReports'), orderBy('createdAt', 'desc'), limit(100)));
+    if (reports.empty) {
+      list.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'No hay reportes registrados.' }));
+      announce('profile-reports-status', 'Consulta completada.');
+      return;
+    }
+    const cards = await Promise.all(reports.docs.map(async reportDoc => {
+      const item = reportDoc.data();
+      const [reporter, target] = await Promise.all([
+        getDoc(doc(db, 'publicProfiles', item.reporterUid)),
+        getDoc(doc(db, 'publicProfiles', item.targetUid))
+      ]);
+      const article = document.createElement('article'); article.className = 'system-profile-report';
+      const heading = document.createElement('h3'); heading.textContent = item.reason || 'Reporte'; article.append(heading);
+      const summary = document.createElement('p'); summary.textContent = item.detail || 'Sin detalle adicional.'; article.append(summary);
+      const meta = document.createElement('p'); meta.className = 'system-report-meta';
+      meta.textContent = `Reportó: ${reporter.exists() ? reporter.data().visibleName : 'Perfil no disponible'} · Perfil señalado: ${target.exists() ? target.data().visibleName : 'Perfil no disponible'} · ${item.createdAt?.toDate?.().toLocaleString('es-AR') || 'Fecha no disponible'}`;
+      article.append(meta);
+      if (item.targetUid) {
+        const link = document.createElement('a'); link.href = `perfil-publico/?uid=${encodeURIComponent(item.targetUid)}`; link.textContent = 'ABRIR PERFIL'; article.append(link);
+      }
+      const reporterUid = document.createElement('code'); reporterUid.textContent = `UID denunciante: ${item.reporterUid}`; article.append(reporterUid);
+      return article;
+    }));
+    list.replaceChildren(...cards);
+    announce('profile-reports-status', `${cards.length} reporte(s) cargado(s).`);
+  } catch (error) {
+    list.replaceChildren(Object.assign(document.createElement('p'), { textContent: `No se pudieron cargar los reportes. Código: ${error.code || 'error'}` }));
+  } finally { button.disabled = false; }
+});
 
 $('run-security-check').addEventListener('click', async () => {
   if (!authorized || !actor) return;
@@ -251,7 +288,7 @@ $('user-more-options').addEventListener('change', async event => {
   if (choice === 'movements') {
     panel.append(Object.assign(document.createElement('h3'), { textContent: 'Movimientos de la cuenta' }));
     const entries = [];
-    for (const survey of ['update-1-27-11', 'update-1-28-11', 'news-project-pea']) {
+    for (const survey of ['update-1-27-11', 'update-1-28-11', 'update-1-29-11', 'news-project-pea']) {
       const ballot = await getDoc(doc(db, 'votes', survey, 'ballots', selectedUser.uid));
       if (ballot.exists()) entries.push(`${survey}: ${ballot.data().choice} · ${ballot.data().updatedAt?.toDate?.().toLocaleString('es-AR') || 'fecha pendiente'}`);
     }
@@ -259,7 +296,7 @@ $('user-more-options').addEventListener('change', async event => {
   } else if (choice === 'rank') {
     const label = document.createElement('label'); label.textContent = 'Nuevo rango ';
     const select = document.createElement('select'); select.id = 'target-rank-select';
-    ['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'Padre', 'GOB'].forEach(rank => select.add(new Option(rank, rank)));
+    ['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'GOB'].forEach(rank => select.add(new Option(rank, rank)));
     select.value = selectedUser.rank === 'Equipo de Desarrollo' ? 'Usuario' : selectedUser.rank;
     const save = document.createElement('button'); save.type = 'button'; save.textContent = 'GUARDAR RANGO'; save.addEventListener('click', setUserRank);
     label.append(select); panel.append(label, save);

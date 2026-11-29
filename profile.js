@@ -1,6 +1,6 @@
 import {app,auth,db,fcmVapidKey} from './firebase-config.js';
 import {onAuthStateChanged,EmailAuthProvider,GoogleAuthProvider,reauthenticateWithCredential,reauthenticateWithPopup,updateEmail,updatePassword,deleteUser,signOut,getIdToken} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import {doc,getDoc,setDoc,serverTimestamp,deleteDoc,collection,getDocs,query,where,writeBatch} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {doc,getDoc,setDoc,serverTimestamp,deleteDoc,collection,getDocs,query,where,writeBatch,onSnapshot,limit,startAfter} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import {getMessaging,getToken,deleteToken,isSupported} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js';
 
 const $=id=>document.getElementById(id);
@@ -26,6 +26,12 @@ function applySettings(){
   const intensity=Math.max(0,Math.min(100,Number(settings.rgbIntensity)||0));document.body.style.setProperty('--rgb-intensity',String(intensity/100));document.body.style.setProperty('--rgb-glow',`${Math.round(intensity*.06)}px`);
   document.dispatchEvent(new CustomEvent('pea-effects-updated',{detail:{settings}}));
 }
+function renderGifPreview(value){
+  const preview=$('dev-gif-preview');
+  if(!preview)return;
+  try{const url=new URL(value);if(url.protocol==='https:'&&!url.search&&!url.hash&&['media.giphy.com','i.giphy.com'].includes(url.hostname)&&url.pathname.toLowerCase().endsWith('.gif')){preview.src=url.href;preview.hidden=false;return}}catch{}
+  preview.removeAttribute('src');preview.hidden=true;
+}
 function fill(){
   const name=profile.visibleName||user.displayName||user.email?.split('@')[0]||'Usuario';
   $('visible-name').value=profile.visibleName||'';
@@ -35,11 +41,22 @@ function fill(){
   $('avatar-initial').textContent=(name[0]||'U').toLocaleUpperCase('es');
   $('bio').value=profile.bio||'';
   $('bio-count').value=$('bio').value.length;
-  $('developer-rank-option').hidden=!DEVELOPER_UIDS.has(user.uid);
-  $('rank').value=profile.rank||'';$('gob-rank-option').hidden=profile.rank!=='GOB';$('parental-dashboard-link').hidden=!['Padre','Adulto','Equipo de Desarrollo','Estudiante'].includes(profile.rank);
+  if(profile.rank==='Padre')profile.rank='Adulto';
+  const managedRank=['Equipo de Desarrollo','GOB'].includes(profile.rank);
+  $('rank').hidden=managedRank;$('rank').disabled=managedRank;$('editable-rank-field').hidden=managedRank;
+  $('managed-rank-field').hidden=!managedRank;
+  $('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'GOB');
+  $('rank').value=managedRank?'':(profile.rank||'');
+  $('parental-dashboard-link').hidden=!['Adulto','Equipo de Desarrollo','Estudiante'].includes(profile.rank);
+  $('public-id').textContent=profile.publicId||'Asignando ID…';
+  $('followers-count').textContent=profile.followersCount||0;$('following-count').textContent=profile.followingCount||0;
   const isDev=profile.rank==='Equipo de Desarrollo'&&profile.developerBadge===true;
+  $('bio').maxLength=isDev?500:300;$('bio-max').textContent=isDev?'500':'300';
+  $('dev-gif-field').hidden=!isDev;$('dev-gif-url').value=isDev?(profile.bioGifUrl||''):'';
+  renderGifPreview(isDev?(profile.bioGifUrl||''):'');
+  document.querySelectorAll('[data-address-as]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.addressAs===(profile.addressAs||settings.addressAs||''))));
   $('developer-badge').hidden=!(isDev||profile.rank==='GOB');
-  $('developer-badge').innerHTML=profile.rank==='GOB'?'<img src="badge-gob.png" alt="Insignia del rango GOB">GOB':'<img src="badge-equipo-desarrollo.png" alt="Insignia del Equipo de Desarrollo">EQUIPO DE DESARROLLO';
+  $('developer-badge').innerHTML=profile.rank==='GOB'?'<img src="badge-gob.png" alt="Insignia del rango GOB">GOB':'<img src="badge-equipo-desarrollo.png" alt="Insignia de Desarrollador">DESARROLLADOR';
   $('developer-badge').disabled=!isDev;
   const extraBadges=Array.isArray(profile.badges)?profile.badges:[];
   $('developer-badge-options').hidden=!(isDev&&DEVELOPER_UIDS.has(user.uid));
@@ -64,45 +81,105 @@ function fill(){
 }
 async function load(){
   try{
-    const [publicSnap,privateSnap,mediaSnap,pushSnap]=await Promise.all([getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'users',user.uid)),getDoc(doc(db,'publicProfiles',user.uid,'media','images')),getDocs(collection(db,'users',user.uid,'pushTokens'))]);
-    profile=publicSnap.exists()?publicSnap.data():{};profile.avatarURL=null;profile.bannerURL=null;
-    if(mediaSnap.exists()){const media=mediaSnap.data();profile.avatarURL=media.avatarData||null;profile.bannerURL=media.bannerData||null;cacheImage('avatar',profile.avatarURL);cacheImage('banner',profile.bannerURL)}
+    const [publicSnap,privateSnap]=await Promise.all([getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'users',user.uid))]);
+    profile=publicSnap.exists()?publicSnap.data():{};const legacyParent=profile.rank==='Padre';if(legacyParent)profile.rank='Adulto';
+    profile.avatarURL=localStorage.getItem(`pea-avatar-${user.uid}`)||null;profile.bannerURL=localStorage.getItem(`pea-banner-${user.uid}`)||null;
     settings={...settings,...(privateSnap.exists()?privateSnap.data().settings||{}:{})};
-    pushToken=pushSnap.docs[0]?.data().token||'';$('copy-push-token').hidden=!pushToken;$('push-status').textContent=pushToken?'Este navegador está registrado para notificaciones push.':'';
     fill();$('profile-loading').hidden=true;$('profile-content').hidden=false;applySettings();
+    if(legacyParent)queueProfileSave();
+    onSnapshot(doc(db,'publicProfiles',user.uid),snapshot=>{if(snapshot.exists()){const latest=snapshot.data();profile.publicId=latest.publicId||profile.publicId;profile.followersCount=latest.followersCount||0;profile.followingCount=latest.followingCount||0;$('public-id').textContent=profile.publicId||'Asignando ID…';$('followers-count').textContent=profile.followersCount;$('following-count').textContent=profile.followingCount}});
+    void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid,'media','images')),getDocs(collection(db,'users',user.uid,'pushTokens'))]).then(([mediaResult,pushResult])=>{
+      if(mediaResult.status==='fulfilled'&&mediaResult.value.exists()){
+        const media=mediaResult.value.data();profile.avatarURL=media.avatarData||null;profile.bannerURL=media.bannerData||null;
+        cacheImage('avatar',profile.avatarURL);cacheImage('banner',profile.bannerURL);
+        if(profile.avatarURL){$('avatar-preview').src=profile.avatarURL;$('avatar-preview').hidden=false;$('avatar-initial').hidden=true;const header=$('header-avatar');if(header){header.src=profile.avatarURL;header.hidden=false;$('profile-initial').hidden=true}}
+        if(profile.bannerURL)$('profile-cover').style.backgroundImage=`linear-gradient(90deg,#102b40aa,#102b4044),url("${profile.bannerURL}")`;
+      }
+      const pushSnap=pushResult.status==='fulfilled'?pushResult.value:null;pushToken=pushSnap?.docs[0]?.data().token||'';
+      $('copy-push-token').hidden=!pushToken;$('push-status').textContent=pushToken?'Este navegador está registrado para notificaciones push':'';
+    });
   }catch(error){$('profile-loading').textContent=`No se pudo cargar el perfil. Comprueba Firestore Rules. Código: ${error.code||'error'}`}
 }
-function collectProfile(){const rank=$('rank').value,isDev=rank==='Equipo de Desarrollo';return{visibleName:$('visible-name').value.trim(),bio:$('bio').value.trim(),socialLinks:[1,2,3].map(i=>$(`social-${i}`).value.trim()).filter(Boolean),rank,developerBadge:isDev,badges:isDev?['developer',...($('gob-badge-toggle').checked?['gob']:[])]:[],updatedAt:serverTimestamp()}}
+const shareProfileButton=$('share-profile');
+shareProfileButton?.addEventListener('click',async()=>{
+  const status=$('share-profile-status');
+  const link=new URL(`perfil-publico/?uid=${encodeURIComponent(user.uid)}`,document.baseURI).href;
+  try{await navigator.clipboard.writeText(link);status.textContent='Enlace del perfil copiado. Cualquier persona con el enlace podrá verlo.'}
+  catch{const anchor=document.createElement('a');anchor.href=link;anchor.textContent=link;anchor.rel='noopener';status.replaceChildren(document.createTextNode('Copia este enlace para compartir tu perfil: '),anchor)}
+});
+let followListCursor=null,followListKind='';
+async function showFollowList(kind,append=false){
+  const dialog=$('follow-list-dialog'),content=$('follow-list-content');
+  if(!append){followListCursor=null;followListKind=kind;content.replaceChildren()}
+  $('follow-list-title').textContent=kind==='followers'?'Seguidores':'Seguidos';
+  if(!append)content.textContent='Cargando lista…';dialog.hidden=false;
+  try{
+    const field=kind==='followers'?'targetUid':'followerUid';
+    const constraints=[where(field,'==',user.uid)];if(followListCursor)constraints.push(startAfter(followListCursor));constraints.push(limit(50));
+    const snapshot=await getDocs(query(collection(db,'profileFollows'),...constraints));
+    if(snapshot.empty&&!append){content.textContent=kind==='followers'?'Todavía no tienes seguidores.':'Todavía no sigues a otros perfiles.';return}
+    if(snapshot.docs.length)followListCursor=snapshot.docs[snapshot.docs.length-1];
+    const entries=await Promise.all(snapshot.docs.map(async item=>{
+      const relation=item.data(),otherUid=kind==='followers'?relation.followerUid:relation.targetUid;
+      const other=await getDoc(doc(db,'publicProfiles',otherUid));
+      return{uid:otherUid,data:other.exists()?other.data():null};
+    }));
+    let list=content.querySelector('.follow-list');if(!list){list=document.createElement('ul');list.className='follow-list';content.replaceChildren(list)}
+    for(const entry of entries){if(!entry.data)continue;const li=document.createElement('li'),link=document.createElement('a');link.href=`perfil-publico/?uid=${encodeURIComponent(entry.uid)}`;link.textContent=entry.data.visibleName||'Perfil sin nombre';li.append(link);if(entry.data.publicId){const id=document.createElement('small');id.textContent=entry.data.publicId;li.append(id)}list.append(li)}
+    content.querySelector('.follow-list-more')?.remove();
+    if(snapshot.docs.length===50){const more=document.createElement('button');more.type='button';more.className='follow-list-more';more.textContent='CARGAR MÁS';more.addEventListener('click',()=>showFollowList(followListKind,true));content.append(more)}
+  }catch(error){content.textContent=`No se pudo cargar la lista. Código: ${error.code||'error'}`}
+}
+$('followers-count-button')?.addEventListener('click',()=>showFollowList('followers'));
+$('following-count-button')?.addEventListener('click',()=>showFollowList('following'));
+function collectProfile(){const rank=['Equipo de Desarrollo','GOB'].includes(profile.rank)?profile.rank:$('rank').value,isDev=rank==='Equipo de Desarrollo';return{visibleName:$('visible-name').value.trim(),bio:$('bio').value.trim(),addressAs:settings.addressAs||profile.addressAs||'',bioGifUrl:isDev?$('dev-gif-url').value.trim():'',socialLinks:[1,2,3].map(i=>$(`social-${i}`).value.trim()).filter(Boolean),rank,developerBadge:isDev,badges:isDev?['developer',...($('gob-badge-toggle').checked?['gob']:[])]:[],updatedAt:serverTimestamp()}}
 function queueProfileSave(){
   clearTimeout(saveTimer);
   const name=$('visible-name').value.trim()||'Mi Perfil';
   $('profile-heading').textContent=name;$('welcome-name').textContent=name;$('avatar-initial').textContent=(name[0]||'U').toLocaleUpperCase('es');
-  const reserved=isReservedDeveloperName(name),developerRole=$('rank').value==='Equipo de Desarrollo';
-  $('developer-badge').hidden=!(developerRole&&developerAuthorized);
-  if((reserved||developerRole)&&!developerAuthorized){setStatus('Ese nombre o rango requiere el acceso del Equipo de Desarrollo.',true);return}
-  $('parental-dashboard-link').hidden=!['Padre','Adulto','Equipo de Desarrollo','Estudiante'].includes($('rank').value);
-  $('developer-badge-options').hidden=!($('rank').value==='Equipo de Desarrollo'&&DEVELOPER_UIDS.has(user.uid));
-  $('secondary-profile-badge').hidden=!($('rank').value==='Equipo de Desarrollo'&&$('gob-badge-toggle').checked);
+  const reserved=isReservedDeveloperName(name),developerRole=profile.rank==='Equipo de Desarrollo';
+  $('developer-badge').hidden=!(developerRole||profile.rank==='GOB');
+  if(reserved&&!developerAuthorized){setStatus('Ese nombre requiere el acceso autorizado del Equipo de Desarrollo.',true);return}
+  $('parental-dashboard-link').hidden=!['Adulto','Equipo de Desarrollo','Estudiante'].includes(profile.rank||$('rank').value);
+  $('developer-badge-options').hidden=!(profile.rank==='Equipo de Desarrollo'&&DEVELOPER_UIDS.has(user.uid));
+  $('secondary-profile-badge').hidden=!(profile.rank==='Equipo de Desarrollo'&&$('gob-badge-toggle').checked);
   $('bio-count').value=$('bio').value.length;setStatus('Guardando cambios…');
   saveTimer=setTimeout(async()=>{
     const data=collectProfile();
     if(!data.visibleName||!data.rank){setStatus('Completa Nombre Visible y Rango para guardar.',true);return}
+    if(data.bio.length>(data.rank==='Equipo de Desarrollo'?500:300)){setStatus('La biografía supera el máximo permitido para tu rango.',true);return}
     try{for(const value of data.socialLinks){const url=new URL(value);if(!['http:','https:'].includes(url.protocol))throw new Error('invalid-url')}
+      if(data.bioGifUrl){const gif=new URL(data.bioGifUrl);if(gif.protocol!=='https:'||gif.search||gif.hash||!['media.giphy.com','i.giphy.com'].includes(gif.hostname)||!gif.pathname.toLowerCase().endsWith('.gif'))throw new Error('invalid-gif')}
       await setDoc(doc(db,'publicProfiles',user.uid),data,{merge:true});profile={...profile,...data};setStatus('Perfil guardado automáticamente.');
-    }catch(error){setStatus(error.message==='invalid-url'?'Las redes deben ser enlaces http o https.':`No se pudo guardar el perfil. Código: ${error.code||'revisa reglas de Firestore'}`,true)}
+    }catch(error){setStatus(error.message==='invalid-url'?'Las redes deben ser enlaces http o https.':error.message==='invalid-gif'?'Usa un enlace directo .gif de media.giphy.com o i.giphy.com.':`No se pudo guardar el perfil. Código: ${error.code||'revisa reglas de Firestore'}`,true)}
   },700);
 }
-for(const id of ['visible-name','bio','social-1','social-2','social-3','rank']){ $(id).addEventListener('input',queueProfileSave);$(id).addEventListener('change',queueProfileSave); }
+for(const id of ['visible-name','bio','social-1','social-2','social-3','rank','dev-gif-url']){ $(id).addEventListener('input',queueProfileSave);$(id).addEventListener('change',queueProfileSave); }
 $('visible-name').addEventListener('blur',()=>{if(isReservedDeveloperName($('visible-name').value)&&!developerAuthorized)openDeveloperGate()});
-$('rank').addEventListener('change',()=>{if($('rank').value==='Equipo de Desarrollo'&&!developerAuthorized)openDeveloperGate()});
+$('rank').addEventListener('change',queueProfileSave);
 $('gob-badge-toggle').addEventListener('change',()=>{if(!developerAuthorized){openDeveloperGate();return}queueProfileSave()});
 function openDeveloperGate(){
   const allowed=DEVELOPER_UIDS.has(user.uid);$('developer-gate').hidden=false;$('developer-password').value='';$('developer-login-form').hidden=!allowed;$('developer-password').disabled=!allowed;
   $('developer-gate-status').textContent=allowed?'Confirma tu contraseña de Firebase.':'Esta cuenta de Firebase todavía no está autorizada para el acceso del equipo.';
 }
-$('developer-cancel').addEventListener('click',()=>{$('developer-gate').hidden=true;$('visible-name').value=profile.visibleName||'';$('rank').value=profile.rank||'';$('gob-badge-toggle').checked=Array.isArray(profile.badges)&&profile.badges.includes('gob');$('profile-heading').textContent=profile.visibleName||'Mi Perfil';setStatus('No se aplicaron los cambios reservados.')});
-$('developer-login-form').addEventListener('submit',async event=>{event.preventDefault();if(!DEVELOPER_UIDS.has(user.uid)){openDeveloperGate();return}if(!user.providerData.some(provider=>provider.providerId==='password')){$('developer-gate-status').textContent='Esta verificación requiere una cuenta Firebase con correo y contraseña.';return}try{const credential=EmailAuthProvider.credential(user.email,$('developer-password').value);await reauthenticateWithCredential(user,credential);developerAuthorized=true;$('developer-rank-option').hidden=false;$('developer-gate').hidden=true;if(isReservedDeveloperName($('visible-name').value))$('rank').value='Equipo de Desarrollo';$('developer-badge').hidden=$('rank').value!=='Equipo de Desarrollo';queueProfileSave()}catch(error){$('developer-gate-status').textContent=error.code==='auth/invalid-credential'?'Contraseña incorrecta.':'No se pudo confirmar el acceso. Revisa la cuenta Firebase.'}});
+$('developer-cancel').addEventListener('click',()=>{$('developer-gate').hidden=true;$('visible-name').value=profile.visibleName||'';$('rank').value=['Equipo de Desarrollo','GOB'].includes(profile.rank)?'':(profile.rank||'');$('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'GOB');$('gob-badge-toggle').checked=Array.isArray(profile.badges)&&profile.badges.includes('gob');$('profile-heading').textContent=profile.visibleName||'Mi Perfil';setStatus('No se aplicaron los cambios reservados.')});
+$('developer-login-form').addEventListener('submit',async event=>{event.preventDefault();if(!DEVELOPER_UIDS.has(user.uid)){openDeveloperGate();return}if(!user.providerData.some(provider=>provider.providerId==='password')){$('developer-gate-status').textContent='Esta verificación requiere una cuenta Firebase con correo y contraseña.';return}try{const credential=EmailAuthProvider.credential(user.email,$('developer-password').value);await reauthenticateWithCredential(user,credential);developerAuthorized=true;$('developer-gate').hidden=true;$('developer-badge').hidden=profile.rank!=='Equipo de Desarrollo';queueProfileSave()}catch(error){$('developer-gate-status').textContent=error.code==='auth/invalid-credential'?'Contraseña incorrecta.':'No se pudo confirmar el acceso. Revisa la cuenta Firebase.'}});
 $('bio').addEventListener('input',()=>{$('bio-count').value=$('bio').value.length});
+document.querySelectorAll('[data-address-as]').forEach(button=>button.addEventListener('click',async()=>{
+  settings.addressAs=button.dataset.addressAs;
+  profile.addressAs=settings.addressAs;
+  document.querySelectorAll('[data-address-as]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+  queueProfileSave();
+  await saveSettings();
+}));
+$('dev-gif-url').addEventListener('input',()=>renderGifPreview($('dev-gif-url').value.trim()));
+const emojiGrid=$('emoji-grid');
+['😀','😄','😁','😊','🥰','😍','🤩','😎','😂','🤣','😉','🙌','👏','🤝','👍','✨','⭐','🌟','🎉','🎊','❤️','🧡','💛','💚','💙','💜','🖤','🤍','💖','💯','🔥','🌈','📚','📝','🎓','💡','🧠','☕','🛡️','🏆','🔎','🐱','🐶','🦊','🐸','🌸','🌻','🍀','🍎','🍰','🍪','🍬','🧱','⚔️','🏰','🌙','☀️','🌍','🪄','🧩','🫶'].forEach(emoji=>{
+  const item=document.createElement('button');item.type='button';item.className='emoji-option';item.textContent=emoji;item.setAttribute('aria-label',`Insertar ${emoji}`);emojiGrid.append(item);
+});
+$('emoji-picker-toggle').addEventListener('click',()=>{$('emoji-picker').hidden=!$('emoji-picker').hidden;$('emoji-picker-toggle').setAttribute('aria-expanded',String(!$('emoji-picker').hidden))});
+emojiGrid.addEventListener('click',event=>{const item=event.target.closest('.emoji-option');if(!item)return;const field=$('bio'),start=field.selectionStart,end=field.selectionEnd;field.setRangeText(item.textContent,start,end,'end');$('bio-count').value=field.value.length;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus()});
+$('emoji-search').addEventListener('input',()=>{const term=$('emoji-search').value;emojiGrid.querySelectorAll('.emoji-option').forEach(item=>{item.hidden=Boolean(term)&&!item.textContent.includes(term)})});
 function cacheImage(kind,value){if(!value)return;try{localStorage.setItem(`pea-${kind}-${user.uid}`,value)}catch{}}
 function blobToDataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob)})}
 async function compressImage(file,kind){
@@ -117,7 +194,7 @@ async function compressImage(file,kind){
   bitmap.close();throw new Error('image-too-large');
 }
 async function uploadImage(inputId,kind){
-  const file=$(inputId).files[0];if(!file)return;if(!$('visible-name').value.trim()||!$('rank').value){setStatus('Antes de subir imágenes, completa Nombre Visible y Rango.',true);return}
+  const file=$(inputId).files[0];if(!file)return;if(!$('visible-name').value.trim()||!(profile.rank||$('rank').value)){setStatus('Antes de subir imágenes, completa Nombre Visible y Rango.',true);return}
   if(!file.type.startsWith('image/')||file.size>12*1024*1024){setStatus('Elige una imagen de hasta 12 MB.',true);return}
   setStatus('Preparando y guardando imagen…');
   try{
@@ -197,7 +274,7 @@ $('download-data').addEventListener('click',async()=>{
     const settings=account.settings||{};
     const preferences=['Proveedor de inicio de sesión: '+(account.provider||user.providerData[0]?.providerId||'No disponible'),'Tema: '+(settings.theme||'No especificado'),'Tipografía: '+(settings.font||'No especificada'),'Idioma: '+(settings.language||'No especificado'),'Notificaciones del sitio: '+(settings.notifications?'Activadas':'Desactivadas'),'Notificaciones del navegador: '+(settings.browserPush?'Activadas':'Desactivadas'),'Verificación de enlaces (SVL): '+(settings.linkCheck?'Activada':'Desactivada'),'Filtro para daltonismo: '+(settings.colorblind?'Activado':'Desactivado'),'Asistencia de visión: '+(settings.vision?'Activada':'Desactivada'),'Reducción de movimiento: '+(settings.epilepsy?'Activada':'Desactivada'),'Modo visual: '+(settings.visualMode||'Estándar'),'Generación de nieve: '+(settings.snowCount??70),'Intensidad RGB: '+(settings.rgbIntensity??45),'Animaciones: '+(settings.animations===false?'Desactivadas':'Activadas'),'Notificaciones marcadas como leídas: '+(Array.isArray(settings.notificationReadIds)?settings.notificationReadIds.length:0)].join('\n');
     const emitted=dateForExport(new Date());
-    const content=['Datos de Cuenta ('+name+')','Fecha de Emisión: '+emitted,'','-----------------------------','','La siguiente información corresponde a una recopilación de los datos asociados a tu cuenta dentro del sitio web de la PEA (Portal Educativo Armiguense). El acceso a los datos privados de la cuenta está limitado a su titular; el Personal de Desarrollo solo puede consultar la información autorizada por las reglas del sitio para tareas de moderación y seguridad, conforme a las Políticas de Privacidad. Ante cualquier duda, puedes contactarte al Gmail: armigas.aa@gmail.com o solicitar la eliminación de tus datos según los Términos y Condiciones y las Políticas de Privacidad.','Este archivo contiene los datos de cuenta y perfil disponibles desde tu sesión. No incluye contraseñas, credenciales ni tokens de seguridad.','','-----------------------------','','Fecha de Registro: '+dateForExport(user.metadata.creationTime),'Correo Electrónico: '+(user.email||account.email||'No registrado'),'Nombre Visible: '+name,'Biografía: '+(profile.bio||'Sin biografía registrada'),'Rango: '+(profile.rank||'Usuario'),'Enlaces adheridos:',links,'','Preferencias guardadas:',preferences,'','Imágenes del perfil:','Foto de perfil personalizada: '+(media.avatarData?'Sí':'No'),'Banner personalizado: '+(media.bannerData?'Sí':'No'),'','Dispositivos Conectados (Sesión Activa):',currentDeviceForExport(),'','Nota: el navegador informa únicamente sobre el dispositivo de esta sesión. El portal no mantiene un inventario completo de dispositivos conectados.'].join('\n');
+    const content=['Datos de Cuenta ('+name+')','Fecha de Emisión: '+emitted,'','-----------------------------','','La siguiente información corresponde a una recopilación de los datos asociados a tu cuenta dentro del sitio web de la PEA (Portal Educativo Armiguense). El acceso a los datos privados de la cuenta está limitado a su titular; el Personal de Desarrollo solo puede consultar la información autorizada por las reglas del sitio para tareas de moderación y seguridad, conforme a las Políticas de Privacidad. Ante cualquier duda, puedes contactarte al Gmail: armigas.aa@gmail.com o solicitar la eliminación de tus datos según los Términos y Condiciones y las Políticas de Privacidad.','Este archivo contiene los datos de cuenta y perfil disponibles desde tu sesión. No incluye contraseñas, credenciales ni tokens de seguridad.','','-----------------------------','','Fecha de Registro: '+dateForExport(user.metadata.creationTime),'Correo Electrónico: '+(user.email||account.email||'No registrado'),'Nombre Visible: '+name,'Cómo le gusta que le digan: '+({hombre:'Hombre',mujer:'Mujer',otro:'Otro'})[profile.addressAs||account.settings?.addressAs]||'No especificado','Biografía: '+(profile.bio||'Sin biografía registrada'),'Rango: '+(profile.rank||'Usuario'),'Enlaces adheridos:',links,'','Preferencias guardadas:',preferences,'','Imágenes del perfil:','Foto de perfil personalizada: '+(media.avatarData?'Sí':'No'),'Banner personalizado: '+(media.bannerData?'Sí':'No'),'','Dispositivos Conectados (Sesión Activa):',currentDeviceForExport(),'','Nota: el navegador informa únicamente sobre el dispositivo de esta sesión. El portal no mantiene un inventario completo de dispositivos conectados.'].join('\n');
     const blob=new Blob([content],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');
     const safeName=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'usuario';
     link.href=url;link.download='datos-cuenta-'+safeName+'.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
