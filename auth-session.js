@@ -7,8 +7,13 @@ const menu=document.getElementById('account-menu');
 const trigger=document.getElementById('profile-trigger');
 const dropdown=document.getElementById('profile-dropdown');
 if(trigger&&dropdown){
-  trigger.addEventListener('click',()=>{dropdown.hidden=!dropdown.hidden;trigger.setAttribute('aria-expanded',String(!dropdown.hidden))});
-  document.addEventListener('click',event=>{if(menu&&!menu.contains(event.target)){dropdown.hidden=true;trigger.setAttribute('aria-expanded','false')}});
+  trigger.setAttribute('aria-label','Abrir mi perfil');
+  trigger.setAttribute('aria-expanded','false');
+  dropdown.hidden=true;
+  trigger.addEventListener('click',()=>{
+    const base=document.querySelector('base')?.href||new URL('./',location.href).href;
+    location.href=new URL('perfil/',base).href;
+  });
   document.getElementById('header-signout')?.addEventListener('click',async()=>{await signOut(auth);location.href=new URL('login/',document.baseURI).href});
 }
 document.addEventListener('click',event=>{

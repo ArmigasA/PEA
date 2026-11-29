@@ -159,3 +159,42 @@ main img{max-width:100%;height:auto}
 .profile-welcome{padding-right:24px;min-height:0}
 .view-about .profile-welcome{padding-right:210px;min-height:116px}
 @media(max-width:760px){.profile-welcome{padding:18px;min-height:0}.view-about .profile-welcome{padding:76px 18px 18px;min-height:0}}
+
+/* Ajustes de navegación y perfiles: cabecera compacta y controles estables */
+.header{position:relative;z-index:30}
+.head-row{position:relative;z-index:32;align-items:center}
+.head-row .site-name{flex:0 0 auto;gap:0;max-width:none}
+.head-row .header-logo{width:190px;height:100px;max-width:26vw}
+.nav{position:relative;z-index:34}
+.account-menu{position:relative;z-index:40;flex:0 0 auto}
+.profile-trigger{position:relative;z-index:41;min-width:48px;min-height:48px;touch-action:manipulation}
+.site-search{position:relative;z-index:2}
+.profile-welcome{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;padding:22px 26px;min-height:0}
+.view-about .profile-welcome{padding:22px 26px;min-height:0}
+.profile-welcome-main{min-width:0}
+.profile-welcome-main h1,.profile-welcome-main p{overflow-wrap:anywhere}
+.profile-welcome-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:180px}
+.share-profile-button,.share-profile-status{position:static;max-width:100%;margin:0;text-align:right}
+.name-and-id{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;align-items:end;gap:16px}
+.name-and-id .public-id-line{align-self:end;margin:0 0 10px;white-space:nowrap}
+.address-preference-buttons{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.address-preference-buttons button{width:100%;min-width:0;min-height:46px;white-space:nowrap}
+.profile-info>button{display:flex;width:100%;min-height:46px;align-items:center;justify-content:center;margin:10px 0;padding:11px 16px;border:1px solid #178ca5;border-radius:8px;background:linear-gradient(135deg,#117f96,#1b6e9c);color:#fff;font:800 .9rem/1.25 Manrope,sans-serif;letter-spacing:.025em;cursor:pointer}
+.profile-info>button:hover{filter:brightness(1.08)}
+@media(max-width:760px){
+  .head-row{display:flex;flex-wrap:wrap;align-items:center;padding-right:58px;gap:8px}
+  .head-row .site-name{max-width:calc(100% - 8px)}
+  .head-row .header-logo{width:124px;height:68px;max-width:34vw}
+  .nav{flex:1 1 100%;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:7px;padding-right:56px}
+  .account-menu{position:absolute;top:10px;right:8px}
+  .profile-trigger{width:48px;height:48px;padding:3px}
+  .site-search{z-index:1}
+  .profile-welcome{grid-template-columns:minmax(0,1fr);gap:14px;padding:18px;}
+  .view-about .profile-welcome{padding:18px;min-height:0}
+  .profile-welcome-actions{align-items:flex-start;min-width:0;width:100%}
+  .share-profile-status{text-align:left;overflow-wrap:anywhere}
+  .name-and-id{grid-template-columns:minmax(0,1fr) auto!important;gap:9px}
+  .name-and-id .public-id-line{font-size:.8rem}
+  .address-preference-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .address-preference-buttons button{padding:9px 5px;font-size:.78rem}
+}

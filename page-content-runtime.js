@@ -39,12 +39,20 @@ function safeCss(css) {
 }
 
 if (page && main) {
+  const requiredUpdate = page === 'actualizacion'
+    ? main.querySelector('#update-1-29-11')?.cloneNode(true)
+    : null;
   try {
     const snapshot = await getDoc(doc(db, 'sitePages', page));
     if (snapshot.exists()) {
       const data = snapshot.data();
       if (typeof data.mainHtml === 'string' && data.mainHtml.length <= 650000) {
         main.innerHTML = clean(data.mainHtml);
+        if (requiredUpdate) {
+          const outdated = main.querySelector('#update-1-29-11');
+          if (outdated) outdated.replaceWith(requiredUpdate);
+          else main.insertBefore(requiredUpdate, main.firstChild);
+        }
         if (data.customCss) {
           const style = document.createElement('style');
           style.dataset.editorStyle = 'true';

@@ -76,6 +76,20 @@ exports.syncAdminUserDirectory = onDocumentWritten('publicProfiles/{uid}', async
   await syncDirectoryForUid(uid, profile, account);
 });
 
+// Allows a signed-in user to repair their own missing public ID without granting
+// clients access to the administrative directory or its counter.
+exports.ensureOwnPublicId = onCall(async request => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Inicia sesión para consultar tu identificador.');
+  const uid = request.auth.uid;
+  const profileRef = db.doc(`publicProfiles/${uid}`);
+  const profileSnap = await profileRef.get();
+  if (!profileSnap.exists) throw new HttpsError('not-found', 'Primero completa y guarda tu perfil.');
+  const account = await auth.getUser(uid);
+  await syncDirectoryForUid(uid, profileSnap.data(), account);
+  const updated = await profileRef.get();
+  return { publicId: updated.data()?.publicId || null };
+});
+
 exports.syncAdminUserEmail = onDocumentWritten('users/{uid}', async event => {
   const before = event.data?.before;
   const after = event.data?.after;

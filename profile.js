@@ -2,6 +2,7 @@ import {app,auth,db,fcmVapidKey} from './firebase-config.js';
 import {onAuthStateChanged,EmailAuthProvider,GoogleAuthProvider,reauthenticateWithCredential,reauthenticateWithPopup,updateEmail,updatePassword,deleteUser,signOut,getIdToken} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {doc,getDoc,setDoc,serverTimestamp,deleteDoc,collection,getDocs,query,where,writeBatch,onSnapshot,limit,startAfter} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import {getMessaging,getToken,deleteToken,isSupported} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js';
+import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 
 const $=id=>document.getElementById(id);
 let user=null,profile={},saveTimer,pushToken='';
@@ -79,16 +80,39 @@ function fill(){
   document.querySelectorAll('[data-visual-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.visualMode===(settings.visualMode||'standard'))));
   document.querySelectorAll('[name="visual-mode"]').forEach(r=>r.checked=r.value===(settings.visualMode||'standard'));
 }
+function ensurePublicId(){
+  return httpsCallable(getFunctions(app),'ensureOwnPublicId')({}).then(({data})=>{
+    if(!data?.publicId)return;
+    profile.publicId=data.publicId;$('public-id').textContent=data.publicId;
+    try{localStorage.setItem(`pea-profile-cache-${user.uid}`,JSON.stringify(profile))}catch{}
+  }).catch(()=>{});
+}
 async function load(){
-  try{
-    const [publicSnap,privateSnap]=await Promise.all([getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'users',user.uid))]);
-    profile=publicSnap.exists()?publicSnap.data():{};const legacyParent=profile.rank==='Padre';if(legacyParent)profile.rank='Adulto';
-    profile.avatarURL=localStorage.getItem(`pea-avatar-${user.uid}`)||null;profile.bannerURL=localStorage.getItem(`pea-banner-${user.uid}`)||null;
-    settings={...settings,...(privateSnap.exists()?privateSnap.data().settings||{}:{})};
-    fill();$('profile-loading').hidden=true;$('profile-content').hidden=false;applySettings();
-    if(legacyParent)queueProfileSave();
-    onSnapshot(doc(db,'publicProfiles',user.uid),snapshot=>{if(snapshot.exists()){const latest=snapshot.data();profile.publicId=latest.publicId||profile.publicId;profile.followersCount=latest.followersCount||0;profile.followingCount=latest.followingCount||0;$('public-id').textContent=profile.publicId||'Asignando ID…';$('followers-count').textContent=profile.followersCount;$('following-count').textContent=profile.followingCount}});
-    void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid,'media','images')),getDocs(collection(db,'users',user.uid,'pushTokens'))]).then(([mediaResult,pushResult])=>{
+  const profileCacheKey=`pea-profile-cache-${user.uid}`,settingsCacheKey=`pea-settings-cache-${user.uid}`;
+  try{profile=JSON.parse(localStorage.getItem(profileCacheKey)||'{}')}catch{profile={}}
+  try{settings={...settings,...JSON.parse(localStorage.getItem('pea-site-settings')||'{}'),...JSON.parse(localStorage.getItem(settingsCacheKey)||'{}')}}catch{}
+  profile.avatarURL=localStorage.getItem(`pea-avatar-${user.uid}`)||null;profile.bannerURL=localStorage.getItem(`pea-banner-${user.uid}`)||null;
+  fill();$('profile-loading').hidden=true;$('profile-content').hidden=false;applySettings();
+  if(!profile.publicId)void ensurePublicId();
+
+  // Firestore is a background refresh: slow/offline reads must never block the profile UI.
+  void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'users',user.uid))]).then(([publicResult,privateResult])=>{
+    if(publicResult.status==='fulfilled'&&publicResult.value.exists()){
+      profile={...profile,...publicResult.value.data()};
+      if(profile.rank==='Padre')profile.rank='Adulto';
+      try{localStorage.setItem(profileCacheKey,JSON.stringify(profile))}catch{}
+    }
+    if(privateResult.status==='fulfilled'&&privateResult.value.exists()){
+      settings={...settings,...(privateResult.value.data().settings||{})};
+      try{localStorage.setItem(settingsCacheKey,JSON.stringify(settings))}catch{}
+    }
+    fill();applySettings();
+    if(publicResult.status==='rejected'||privateResult.status==='rejected')setStatus('Perfil visible. Algunas preferencias no se pudieron sincronizar; puedes volver a intentarlo más tarde.',true);
+    if(!profile.publicId)void ensurePublicId();
+  });
+
+  try{onSnapshot(doc(db,'publicProfiles',user.uid),snapshot=>{if(snapshot.exists()){const latest=snapshot.data();profile.publicId=latest.publicId||profile.publicId;profile.followersCount=latest.followersCount||0;profile.followingCount=latest.followingCount||0;$('public-id').textContent=profile.publicId||'Asignando ID…';$('followers-count').textContent=profile.followersCount;$('following-count').textContent=profile.followingCount;try{localStorage.setItem(profileCacheKey,JSON.stringify(profile))}catch{}}},()=>{});}catch{}
+  void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid,'media','images')),getDocs(collection(db,'users',user.uid,'pushTokens'))]).then(([mediaResult,pushResult])=>{
       if(mediaResult.status==='fulfilled'&&mediaResult.value.exists()){
         const media=mediaResult.value.data();profile.avatarURL=media.avatarData||null;profile.bannerURL=media.bannerData||null;
         cacheImage('avatar',profile.avatarURL);cacheImage('banner',profile.bannerURL);
@@ -98,7 +122,6 @@ async function load(){
       const pushSnap=pushResult.status==='fulfilled'?pushResult.value:null;pushToken=pushSnap?.docs[0]?.data().token||'';
       $('copy-push-token').hidden=!pushToken;$('push-status').textContent=pushToken?'Este navegador está registrado para notificaciones push':'';
     });
-  }catch(error){$('profile-loading').textContent=`No se pudo cargar el perfil. Comprueba Firestore Rules. Código: ${error.code||'error'}`}
 }
 const shareProfileButton=$('share-profile');
 shareProfileButton?.addEventListener('click',async()=>{
@@ -150,7 +173,7 @@ function queueProfileSave(){
     if(data.bio.length>(data.rank==='Equipo de Desarrollo'?500:300)){setStatus('La biografía supera el máximo permitido para tu rango.',true);return}
     try{for(const value of data.socialLinks){const url=new URL(value);if(!['http:','https:'].includes(url.protocol))throw new Error('invalid-url')}
       if(data.bioGifUrl){const gif=new URL(data.bioGifUrl);if(gif.protocol!=='https:'||gif.search||gif.hash||!['media.giphy.com','i.giphy.com'].includes(gif.hostname)||!gif.pathname.toLowerCase().endsWith('.gif'))throw new Error('invalid-gif')}
-      await setDoc(doc(db,'publicProfiles',user.uid),data,{merge:true});profile={...profile,...data};setStatus('Perfil guardado automáticamente.');
+      await setDoc(doc(db,'publicProfiles',user.uid),data,{merge:true});profile={...profile,...data};try{localStorage.setItem(`pea-profile-cache-${user.uid}`,JSON.stringify(profile))}catch{}setStatus('Perfil guardado automáticamente.');
     }catch(error){setStatus(error.message==='invalid-url'?'Las redes deben ser enlaces http o https.':error.message==='invalid-gif'?'Usa un enlace directo .gif de media.giphy.com o i.giphy.com.':`No se pudo guardar el perfil. Código: ${error.code||'revisa reglas de Firestore'}`,true)}
   },700);
 }
@@ -212,7 +235,7 @@ async function saveSettings(){
   settings.theme=$('theme-setting').value;settings.font=$('font-setting').value;
   settings.notifications=$('notifications-setting').checked;settings.linkCheck=$('link-check-setting').checked;
   applySettings();
-  try{await setDoc(doc(db,'users',user.uid),{uid:user.uid,settings,updatedAt:serverTimestamp()},{merge:true});$('account-action-status').textContent='Preferencias guardadas.';document.dispatchEvent(new CustomEvent('pea-notifications-updated',{detail:{settings}}))}
+  try{await setDoc(doc(db,'users',user.uid),{uid:user.uid,settings,updatedAt:serverTimestamp()},{merge:true});try{localStorage.setItem(`pea-settings-cache-${user.uid}`,JSON.stringify(settings))}catch{}$('account-action-status').textContent='Preferencias guardadas.';document.dispatchEvent(new CustomEvent('pea-notifications-updated',{detail:{settings}}))}
   catch(error){$('account-action-status').textContent=`No se guardó la configuración. Código: ${error.code||'error'}`}
 }
 for(const id of ['theme-setting','font-setting','notifications-setting','link-check-setting'])$(id).addEventListener('change',async()=>{
