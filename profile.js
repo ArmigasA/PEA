@@ -1,8 +1,7 @@
 import {app,auth,db,fcmVapidKey} from './firebase-config.js';
 import {onAuthStateChanged,EmailAuthProvider,GoogleAuthProvider,reauthenticateWithCredential,reauthenticateWithPopup,updateEmail,updatePassword,deleteUser,signOut,getIdToken} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import {doc,getDoc,setDoc,serverTimestamp,deleteDoc,collection,getDocs,query,where,writeBatch,onSnapshot,limit,startAfter} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {doc,getDoc,setDoc,serverTimestamp,deleteDoc,deleteField,collection,getDocs,query,where,writeBatch,onSnapshot,limit,startAfter} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import {getMessaging,getToken,deleteToken,isSupported} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js';
-import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 
 const $=id=>document.getElementById(id);
 let user=null,profile={},saveTimer,pushToken='';
@@ -49,7 +48,6 @@ function fill(){
   $('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'GOB');
   $('rank').value=managedRank?'':(profile.rank||'');
   $('parental-dashboard-link').hidden=!['Adulto','Equipo de Desarrollo','Estudiante'].includes(profile.rank);
-  $('public-id').textContent=profile.publicId||'Asignando ID…';
   $('followers-count').textContent=profile.followersCount||0;$('following-count').textContent=profile.followingCount||0;
   const isDev=profile.rank==='Equipo de Desarrollo'&&profile.developerBadge===true;
   $('bio').maxLength=isDev?500:300;$('bio-max').textContent=isDev?'500':'300';
@@ -80,25 +78,22 @@ function fill(){
   document.querySelectorAll('[data-visual-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.visualMode===(settings.visualMode||'standard'))));
   document.querySelectorAll('[name="visual-mode"]').forEach(r=>r.checked=r.value===(settings.visualMode||'standard'));
 }
-function ensurePublicId(){
-  return httpsCallable(getFunctions(app),'ensureOwnPublicId')({}).then(({data})=>{
-    if(!data?.publicId)return;
-    profile.publicId=data.publicId;$('public-id').textContent=data.publicId;
-    try{localStorage.setItem(`pea-profile-cache-${user.uid}`,JSON.stringify(profile))}catch{}
-  }).catch(()=>{});
-}
 async function load(){
   const profileCacheKey=`pea-profile-cache-${user.uid}`,settingsCacheKey=`pea-settings-cache-${user.uid}`;
   try{profile=JSON.parse(localStorage.getItem(profileCacheKey)||'{}')}catch{profile={}}
+  delete profile.publicId;
   try{settings={...settings,...JSON.parse(localStorage.getItem('pea-site-settings')||'{}'),...JSON.parse(localStorage.getItem(settingsCacheKey)||'{}')}}catch{}
   profile.avatarURL=localStorage.getItem(`pea-avatar-${user.uid}`)||null;profile.bannerURL=localStorage.getItem(`pea-banner-${user.uid}`)||null;
   fill();$('profile-loading').hidden=true;$('profile-content').hidden=false;applySettings();
-  if(!profile.publicId)void ensurePublicId();
 
   // Firestore is a background refresh: slow/offline reads must never block the profile UI.
   void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'users',user.uid))]).then(([publicResult,privateResult])=>{
     if(publicResult.status==='fulfilled'&&publicResult.value.exists()){
       profile={...profile,...publicResult.value.data()};
+      if(Object.hasOwn(profile,'publicId')){
+        delete profile.publicId;
+        void setDoc(doc(db,'publicProfiles',user.uid),{publicId:deleteField(),updatedAt:serverTimestamp()},{merge:true}).catch(()=>{});
+      }
       if(profile.rank==='Padre')profile.rank='Adulto';
       try{localStorage.setItem(profileCacheKey,JSON.stringify(profile))}catch{}
     }
@@ -108,10 +103,9 @@ async function load(){
     }
     fill();applySettings();
     if(publicResult.status==='rejected'||privateResult.status==='rejected')setStatus('Perfil visible. Algunas preferencias no se pudieron sincronizar; puedes volver a intentarlo más tarde.',true);
-    if(!profile.publicId)void ensurePublicId();
   });
 
-  try{onSnapshot(doc(db,'publicProfiles',user.uid),snapshot=>{if(snapshot.exists()){const latest=snapshot.data();profile.publicId=latest.publicId||profile.publicId;profile.followersCount=latest.followersCount||0;profile.followingCount=latest.followingCount||0;$('public-id').textContent=profile.publicId||'Asignando ID…';$('followers-count').textContent=profile.followersCount;$('following-count').textContent=profile.followingCount;try{localStorage.setItem(profileCacheKey,JSON.stringify(profile))}catch{}}},()=>{});}catch{}
+  try{onSnapshot(doc(db,'publicProfiles',user.uid),snapshot=>{if(snapshot.exists()){const latest=snapshot.data();profile.followersCount=latest.followersCount||0;profile.followingCount=latest.followingCount||0;$('followers-count').textContent=profile.followersCount;$('following-count').textContent=profile.followingCount;try{localStorage.setItem(profileCacheKey,JSON.stringify(profile))}catch{}}},()=>{});}catch{}
   void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid,'media','images')),getDocs(collection(db,'users',user.uid,'pushTokens'))]).then(([mediaResult,pushResult])=>{
       if(mediaResult.status==='fulfilled'&&mediaResult.value.exists()){
         const media=mediaResult.value.data();profile.avatarURL=media.avatarData||null;profile.bannerURL=media.bannerData||null;
@@ -148,7 +142,7 @@ async function showFollowList(kind,append=false){
       return{uid:otherUid,data:other.exists()?other.data():null};
     }));
     let list=content.querySelector('.follow-list');if(!list){list=document.createElement('ul');list.className='follow-list';content.replaceChildren(list)}
-    for(const entry of entries){if(!entry.data)continue;const li=document.createElement('li'),link=document.createElement('a');link.href=`perfil-publico/?uid=${encodeURIComponent(entry.uid)}`;link.textContent=entry.data.visibleName||'Perfil sin nombre';li.append(link);if(entry.data.publicId){const id=document.createElement('small');id.textContent=entry.data.publicId;li.append(id)}list.append(li)}
+    for(const entry of entries){if(!entry.data)continue;const li=document.createElement('li'),link=document.createElement('a');link.href=`perfil-publico/?uid=${encodeURIComponent(entry.uid)}`;link.textContent=entry.data.visibleName||'Perfil sin nombre';li.append(link);list.append(li)}
     content.querySelector('.follow-list-more')?.remove();
     if(snapshot.docs.length===50){const more=document.createElement('button');more.type='button';more.className='follow-list-more';more.textContent='CARGAR MÁS';more.addEventListener('click',()=>showFollowList(followListKind,true));content.append(more)}
   }catch(error){content.textContent=`No se pudo cargar la lista. Código: ${error.code||'error'}`}
@@ -173,7 +167,7 @@ function queueProfileSave(){
     if(data.bio.length>(data.rank==='Equipo de Desarrollo'?500:300)){setStatus('La biografía supera el máximo permitido para tu rango.',true);return}
     try{for(const value of data.socialLinks){const url=new URL(value);if(!['http:','https:'].includes(url.protocol))throw new Error('invalid-url')}
       if(data.bioGifUrl){const gif=new URL(data.bioGifUrl);if(gif.protocol!=='https:'||gif.search||gif.hash||!['media.giphy.com','i.giphy.com'].includes(gif.hostname)||!gif.pathname.toLowerCase().endsWith('.gif'))throw new Error('invalid-gif')}
-      await setDoc(doc(db,'publicProfiles',user.uid),data,{merge:true});profile={...profile,...data};try{localStorage.setItem(`pea-profile-cache-${user.uid}`,JSON.stringify(profile))}catch{}setStatus('Perfil guardado automáticamente.');
+      await setDoc(doc(db,'publicProfiles',user.uid),{...data,publicId:deleteField()},{merge:true});profile={...profile,...data};try{localStorage.setItem(`pea-profile-cache-${user.uid}`,JSON.stringify(profile))}catch{}setStatus('Perfil guardado automáticamente.');
     }catch(error){setStatus(error.message==='invalid-url'?'Las redes deben ser enlaces http o https.':error.message==='invalid-gif'?'Usa un enlace directo .gif de media.giphy.com o i.giphy.com.':`No se pudo guardar el perfil. Código: ${error.code||'revisa reglas de Firestore'}`,true)}
   },700);
 }

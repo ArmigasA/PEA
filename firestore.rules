@@ -100,13 +100,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','publicId','followersCount','followingCount'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','followersCount','followingCount'])
         && safeProfileCounters(userId)
-        && (exists(/databases/$(database)/documents/publicProfiles/$(userId))
-          ? (('publicId' in resource.data)
-            ? ('publicId' in request.resource.data && request.resource.data.publicId == resource.data.publicId)
-            : !('publicId' in request.resource.data))
-          : !('publicId' in request.resource.data))
         && request.resource.data.visibleName is string
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50
@@ -160,11 +155,8 @@ service cloud.firestore {
         && resource.data.rank == 'GOB'
         && request.resource.data.rank == 'GOB'
         && request.resource.data.developerBadge == false
-        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','publicId','followersCount','followingCount'])
+        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','followersCount','followingCount'])
         && safeProfileCounters(userId)
-        && (!('publicId' in resource.data)
-          ? !('publicId' in request.resource.data)
-          : ('publicId' in request.resource.data && request.resource.data.publicId == resource.data.publicId))
         && request.resource.data.visibleName is string
         && request.resource.data.visibleName.size() >= 1
         && request.resource.data.visibleName.size() <= 50

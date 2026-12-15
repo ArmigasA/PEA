@@ -42,6 +42,9 @@ if (page && main) {
   const requiredUpdate = page === 'actualizacion'
     ? main.querySelector('#update-1-29-11')?.cloneNode(true)
     : null;
+  const requiredSubjects = page === 'recursos'
+    ? main.querySelector('.subject-grid')?.cloneNode(true)
+    : null;
   try {
     const snapshot = await getDoc(doc(db, 'sitePages', page));
     if (snapshot.exists()) {
@@ -52,6 +55,16 @@ if (page && main) {
           const outdated = main.querySelector('#update-1-29-11');
           if (outdated) outdated.replaceWith(requiredUpdate);
           else main.insertBefore(requiredUpdate, main.firstChild);
+        }
+        if (requiredSubjects) {
+          const oldSubjects = main.querySelector('.subject-grid');
+          if (oldSubjects) oldSubjects.replaceWith(requiredSubjects);
+          else main.append(requiredSubjects);
+        }
+        if (page === 'index') {
+          main.querySelectorAll('.note').forEach(note => {
+            if (/mensaje del equipo de desarrollo/i.test(note.querySelector('h1,h2,h3')?.textContent || '')) note.remove();
+          });
         }
         if (data.customCss) {
           const style = document.createElement('style');

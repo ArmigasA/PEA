@@ -190,7 +190,7 @@ $('export-votes').addEventListener('click', () => {
 function directoryRow(item) {
   const data = item.data();
   const row = document.createElement('article'); row.className = 'system-user-row';
-  for (const value of [data.visibleName || 'Sin nombre visible', data.rank || 'Usuario', data.publicId || 'ID pendiente']) {
+  for (const value of [data.visibleName || 'Sin nombre visible', data.rank || 'Usuario']) {
     const cell = document.createElement('strong'); cell.textContent = value; row.append(cell);
   }
   const view = document.createElement('button'); view.type = 'button'; view.textContent = 'VER PERFIL'; view.addEventListener('click', () => showUser(item.id));
@@ -207,7 +207,6 @@ async function showUser(uid) {
     selectedUser = { uid, ...data };
     $('target-name').textContent = data.visibleName || 'Sin nombre visible';
     $('target-rank').textContent = data.rank || 'Usuario';
-    $('target-public-id').textContent = data.publicId || 'ID pendiente';
     $('target-bio').textContent = data.bio || 'Sin biografía.';
     $('target-uid-display').textContent = uid;
     $('view-user-profile').dataset.uid = uid;
@@ -224,10 +223,10 @@ async function searchDirectory() {
   if (userSearchMode === 'list') {
     $('system-user-list').textContent = 'Cargando lista…';
     try {
-      const snap = await getDocs(query(collection(db, 'adminUserDirectory'), orderBy('publicId'), limit(100)));
+      const snap = await getDocs(query(collection(db, 'adminUserDirectory'), orderBy('visibleName'), limit(100)));
       const host = $('system-user-list'); host.replaceChildren();
       const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading';
-      ['NOMBRE VISIBLE', 'RANGO', 'N°ID', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading);
+      ['NOMBRE VISIBLE', 'RANGO', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading);
       snap.forEach(item => host.append(directoryRow(item)));
       if (snap.empty) host.textContent = 'No hay registros en el directorio. Ejecuta la sincronización inicial de Firebase Functions.';
       announce('user-status', `Se muestran ${snap.size} registros (máximo 100 por consulta).`);
@@ -244,12 +243,12 @@ async function searchDirectory() {
       if (snap.exists()) $('system-user-list').append(directoryRow(snap)); else $('system-user-list').textContent = 'No se encontró el UID.';
       if (snap.exists()) await showUser(snap.id);
     } else {
-      const field = userSearchMode === 'email' ? 'emailLower' : 'publicId';
-      const value = userSearchMode === 'email' ? term.toLocaleLowerCase('es') : term.toLocaleUpperCase('es');
+      const field = 'emailLower';
+      const value = term.toLocaleLowerCase('es');
       const snap = await getDocs(query(collection(db, 'adminUserDirectory'), where(field, '==', value), limit(20)));
       const host = $('system-user-list'); host.replaceChildren();
       if (snap.empty) host.textContent = 'No se encontraron coincidencias.';
-      else { const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading'; ['NOMBRE VISIBLE', 'RANGO', 'N°ID', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading); snap.forEach(item => host.append(directoryRow(item))); }
+      else { const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading'; ['NOMBRE VISIBLE', 'RANGO', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading); snap.forEach(item => host.append(directoryRow(item))); }
     }
   } catch (error) { announce('user-status', `No se pudo completar la búsqueda (${error.code || error.message || 'error'}).`, true); }
 }
@@ -258,7 +257,7 @@ document.querySelectorAll('[data-user-search]').forEach(button => button.addEven
   userSearchMode = button.dataset.userSearch;
   document.querySelectorAll('[data-user-search]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   const input = $('target-uid'), label = $('user-search-label');
-  const names = { uid: ['UID', 'UID de Firebase Authentication'], email: ['CE', 'Correo electrónico exacto'], publicId: ['N°ID', 'Ejemplo: 0001-ID'] };
+  const names = { uid: ['UID', 'UID de Firebase Authentication'], email: ['CE', 'Correo electrónico exacto'] };
   $('user-lookup-form').hidden = false; $('user-search-label').hidden = userSearchMode === 'list'; $('user-lookup-form').querySelector('button[type="submit"]').hidden = userSearchMode === 'list'; input.value = '';
   if (names[userSearchMode]) { label.firstChild.textContent = names[userSearchMode][0]; input.placeholder = names[userSearchMode][1]; input.type = userSearchMode === 'email' ? 'email' : 'search'; }
   if (userSearchMode === 'list') searchDirectory();

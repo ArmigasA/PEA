@@ -12,6 +12,22 @@ let stopForeground = null;
 let seeded = false;
 let wrapper = null;
 let feedError = '';
+let markingRead = false;
+
+function setReadStatus(message, error = false) {
+  let status = $('notification-read-status');
+  if (!status) {
+    status = document.createElement('p');
+    status.id = 'notification-read-status'; status.className = 'profile-status';
+    status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    const button = $('notification-log-read');
+    const panel = wrapper?.querySelector('.notification-panel');
+    if (button) button.insertAdjacentElement('afterend', status);
+    else if (panel) panel.append(status);
+  }
+  status.textContent = message;
+  status.classList.toggle('is-error', error);
+}
 
 function announcementLink(item) {
   const value = item.targetPath || '';
@@ -80,7 +96,7 @@ function mountBell() {
   panel.append(heading, list, all); wrapper.append(button, panel);
   const account = nav.querySelector('#account-menu'); nav.insertBefore(wrapper, account || null);
   button.addEventListener('click', () => { panel.hidden = !panel.hidden; button.setAttribute('aria-expanded', String(!panel.hidden)); });
-  read.addEventListener('click', markAllRead);
+  read.addEventListener('click', () => markAllRead(read));
   refreshUI();
 }
 
@@ -92,11 +108,18 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('pea-page-content-ready', refreshUI);
 document.addEventListener('click', event => {
-  if (event.target.closest('#notification-log-read')) markAllRead();
+  const button = event.target.closest('#notification-log-read');
+  if (button) markAllRead(button);
 });
 
-async function markAllRead() {
-  if (!user || !announcements.length) return;
+async function markAllRead(button = null) {
+  if (markingRead) return;
+  if (!user) return setReadStatus('Inicia sesión para marcar las notificaciones como leídas.', true);
+  if (!announcements.length) return setReadStatus('Todavía no hay notificaciones para marcar como leídas.');
+  markingRead = true;
+  const buttons = [button, $('notification-log-read'), wrapper?.querySelector('.notification-read')].filter(Boolean);
+  buttons.forEach(item => { item.disabled = true; });
+  setReadStatus('Guardando el estado de lectura…');
   try {
     const userRef = doc(db, 'users', user.uid);
     await runTransaction(db, async transaction => {
@@ -108,7 +131,14 @@ async function markAllRead() {
       transaction.set(userRef, { uid: user.uid, settings: { ...currentSettings, notificationReadIds: ids }, updatedAt: serverTimestamp() }, { merge: true });
     });
     refreshUI();
-  } catch (error) { console.warn('Could not save notification read state', error.code || error.message); }
+    setReadStatus('Todas las notificaciones quedaron marcadas como leídas.');
+  } catch (error) {
+    setReadStatus(`No se pudo guardar el estado de lectura. Revisa las reglas de Firestore. Código: ${error.code || 'error'}`, true);
+    console.warn('Could not save notification read state', error.code || error.message);
+  } finally {
+    markingRead = false;
+    buttons.forEach(item => { if (item.isConnected) item.disabled = false; });
+  }
 }
 
 async function listenAnnouncements() {

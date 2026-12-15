@@ -76,20 +76,6 @@ exports.syncAdminUserDirectory = onDocumentWritten('publicProfiles/{uid}', async
   await syncDirectoryForUid(uid, profile, account);
 });
 
-// Allows a signed-in user to repair their own missing public ID without granting
-// clients access to the administrative directory or its counter.
-exports.ensureOwnPublicId = onCall(async request => {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Inicia sesión para consultar tu identificador.');
-  const uid = request.auth.uid;
-  const profileRef = db.doc(`publicProfiles/${uid}`);
-  const profileSnap = await profileRef.get();
-  if (!profileSnap.exists) throw new HttpsError('not-found', 'Primero completa y guarda tu perfil.');
-  const account = await auth.getUser(uid);
-  await syncDirectoryForUid(uid, profileSnap.data(), account);
-  const updated = await profileRef.get();
-  return { publicId: updated.data()?.publicId || null };
-});
-
 exports.syncAdminUserEmail = onDocumentWritten('users/{uid}', async event => {
   const before = event.data?.before;
   const after = event.data?.after;
@@ -112,7 +98,7 @@ exports.backfillAdminUserDirectory = onCall(async request => {
       if (!profileSnap.exists) continue;
       const directoryRef = db.doc(`adminUserDirectory/${account.uid}`);
       const existing = await directoryRef.get();
-      if (existing.exists && existing.data().publicId) continue;
+      if (existing.exists && !Object.hasOwn(existing.data(), 'publicId')) continue;
       await syncDirectoryForUid(account.uid, profileSnap.data(), account);
       processed += 1;
     }
@@ -123,27 +109,19 @@ exports.backfillAdminUserDirectory = onCall(async request => {
 
 async function syncDirectoryForUid(uid, profile, account) {
   const directoryRef = db.doc(`adminUserDirectory/${uid}`);
-  const counterRef = db.doc('systemCounters/publicUsers');
   const email = (account.email || '').toLowerCase();
-  const publicId = await db.runTransaction(async tx => {
-    const existing = await tx.get(directoryRef);
-    const counter = await tx.get(counterRef);
-    const id = existing.data()?.publicId || profile.publicId || `${String(Number(counter.data()?.next || 1)).padStart(4, '0')}-ID`;
-    if (!existing.data()?.publicId && !profile.publicId) tx.set(counterRef, { next: Number(counter.data()?.next || 1) + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    tx.set(directoryRef, {
-      uid, email, emailLower: email,
-      visibleName: String(profile.visibleName || 'Sin nombre visible').slice(0, 50),
-      rank: String(profile.rank || 'Usuario').slice(0, 40), publicId: id,
-      bio: String(profile.bio || '').slice(0, 300),
-      socialLinks: Array.isArray(profile.socialLinks) ? profile.socialLinks.slice(0, 3) : [],
-      createdAt: existing.data()?.createdAt || (account.metadata.creationTime ? Timestamp.fromDate(new Date(account.metadata.creationTime)) : FieldValue.serverTimestamp()),
-      updatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
-    return id;
-  });
-  if (profile.publicId !== publicId) await db.doc(`publicProfiles/${uid}`).set({ publicId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  const existing = await directoryRef.get();
+  await directoryRef.set({
+    uid, email, emailLower: email,
+    visibleName: String(profile.visibleName || 'Sin nombre visible').slice(0, 50),
+    rank: String(profile.rank || 'Usuario').slice(0, 40),
+    publicId: FieldValue.delete(),
+    bio: String(profile.bio || '').slice(0, 500),
+    socialLinks: Array.isArray(profile.socialLinks) ? profile.socialLinks.slice(0, 3) : [],
+    createdAt: existing.data()?.createdAt || (account.metadata.creationTime ? Timestamp.fromDate(new Date(account.metadata.creationTime)) : FieldValue.serverTimestamp()),
+    updatedAt: FieldValue.serverTimestamp()
+  }, { merge: true });
 }
-
 exports.scheduleAccountDeletion = onCall(async request => {
   requireDeveloper(request);
   requireRecentAuthentication(request);
