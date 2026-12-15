@@ -1,11 +1,12 @@
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { getMessaging, isSupported, onMessage } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js';
 
 const $ = id => document.getElementById(id);
 let user = null;
 let settings = {};
+let readNotificationIds = [];
 let announcements = [];
 let stopAnnouncements = null;
 let stopForeground = null;
@@ -48,7 +49,7 @@ function drawRecords(host, compact = false) {
   if (!announcements.length) {
     const note = document.createElement('p'); note.textContent = 'Todavía no hay notificaciones publicadas.'; host.append(note); return;
   }
-  const ids = new Set(Array.isArray(settings.notificationReadIds) ? settings.notificationReadIds : []);
+  const ids = new Set(readNotificationIds);
   announcements.slice(0, compact ? 6 : 30).forEach(item => {
     const card = document.createElement('article'); card.className = `notification-item${ids.has(item.id) ? ' is-read' : ' is-unread'}`;
     const title = document.createElement('strong'); title.textContent = item.title || 'Novedad del PEA';
@@ -64,7 +65,7 @@ function drawRecords(host, compact = false) {
 }
 
 function refreshUI() {
-  const readIds = Array.isArray(settings.notificationReadIds) ? settings.notificationReadIds : [];
+  const readIds = readNotificationIds;
   const unread = announcements.filter(item => !readIds.includes(item.id)).length;
   const pageReadButton = $('notification-log-read');
   if (pageReadButton) pageReadButton.hidden = !user || unread === 0;
@@ -121,15 +122,9 @@ async function markAllRead(button = null) {
   buttons.forEach(item => { item.disabled = true; });
   setReadStatus('Guardando el estado de lectura…');
   try {
-    const userRef = doc(db, 'users', user.uid);
-    await runTransaction(db, async transaction => {
-      const snap = await transaction.get(userRef);
-      const currentSettings = snap.exists() ? snap.data().settings || {} : {};
-      const known = Array.isArray(currentSettings.notificationReadIds) ? currentSettings.notificationReadIds : [];
-      const ids = [...new Set([...known, ...announcements.map(item => item.id)])].slice(-100);
-      settings = { ...settings, ...currentSettings, notificationReadIds: ids };
-      transaction.set(userRef, { uid: user.uid, settings: { ...currentSettings, notificationReadIds: ids }, updatedAt: serverTimestamp() }, { merge: true });
-    });
+    const ids = [...new Set([...readNotificationIds, ...announcements.map(item => item.id)])].slice(-200);
+    await setDoc(doc(db, 'users', user.uid, 'notificationState', 'read'), { readIds: ids, updatedAt: serverTimestamp() });
+    readNotificationIds = ids;
     refreshUI();
     setReadStatus('Todas las notificaciones quedaron marcadas como leídas.');
   } catch (error) {
@@ -180,9 +175,13 @@ async function listenForegroundPush() {
 }
 
 onAuthStateChanged(auth, async current => {
-  user = current && !current.isAnonymous ? current : null; settings = {}; announcements = []; seeded = false;
+  user = current && !current.isAnonymous ? current : null; settings = {}; readNotificationIds = []; announcements = []; seeded = false;
   if (!user) { stopAnnouncements?.(); stopAnnouncements = null; stopForeground?.(); stopForeground = null; wrapper?.remove(); wrapper = null; refreshUI(); return; }
-  try { const snap = await getDoc(doc(db, 'users', user.uid)); settings = snap.exists() ? snap.data().settings || {} : {}; }
+  try {
+    const [snap, readState] = await Promise.all([getDoc(doc(db, 'users', user.uid)), getDoc(doc(db, 'users', user.uid, 'notificationState', 'read'))]);
+    settings = snap.exists() ? snap.data().settings || {} : {};
+    readNotificationIds = readState.exists() && Array.isArray(readState.data().readIds) ? readState.data().readIds : (Array.isArray(settings.notificationReadIds) ? settings.notificationReadIds : []);
+  }
   catch { settings = {}; }
   mountBell(); await listenAnnouncements(); await listenForegroundPush(); refreshUI();
 });

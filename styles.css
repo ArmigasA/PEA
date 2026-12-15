@@ -272,3 +272,45 @@ main img{max-width:100%;height:auto}
   .system-user-grid{grid-template-columns:1fr}
   .footer-lower{grid-template-columns:1fr}
 }
+
+/* Ajustes de legibilidad, perfil y controles */
+html{font-size:calc(16px * var(--pea-font-scale,1))}
+.footer-educarm-logo{background:transparent!important;padding:0!important;border-radius:0!important;mix-blend-mode:normal}
+.footer-social-link{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#f5f9fc;color:#243247;text-decoration:none;transition:transform .18s ease,background .18s ease,color .18s ease}
+.footer-social-link svg{width:21px;height:21px;display:block}
+.footer-social-link:hover{transform:translateY(-2px);background:#159dcc;color:#fff}
+.site-search>button[type="submit"],.site-search>.search-filter-toggle{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:48px;min-height:48px;min-width:122px;padding:0 18px;line-height:1;flex:0 0 122px}
+.profile-banner-layout{display:grid;grid-template-columns:minmax(0,1fr) 128px;align-items:center;gap:18px;margin:8px 0 0}
+.profile-banner-layout .profile-cover{width:100%;height:auto;aspect-ratio:16/9;min-height:0;max-height:none;margin:0;background-size:cover;background-position:center}
+.profile-banner-layout .avatar-wrap{width:112px;height:112px;flex:0 0 112px;justify-self:center}
+.profile-identity{position:static;left:auto;bottom:auto;display:flex;align-items:flex-start;justify-content:flex-start;margin:14px 0 8px;min-height:0;text-align:left;transform:none}
+.profile-name-block{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0}
+.profile-identity h2{margin:0;color:var(--ink);font:800 1.45rem Manrope,sans-serif}
+.profile-social-layout{display:flex;align-items:center;justify-content:center;gap:14px;margin:8px auto 24px;flex-wrap:wrap}
+.profile-social-layout .profile-social-stats{width:min(440px,calc(100% - 32px));margin:0}
+.profile-social-actions{display:grid;justify-items:center;gap:4px;min-width:180px}
+.profile-social-actions .share-profile-button{position:static;min-height:48px;white-space:nowrap}
+.profile-social-actions .share-profile-status{position:static;max-width:260px;text-align:center;font-size:.82rem}
+.profile-signout-footer{display:flex;justify-content:flex-end;margin:28px 0 4px;padding-top:18px;border-top:1px solid var(--line)}
+.profile-signout-footer #profile-signout{background:#ae3045;color:#fff;border:0;border-radius:7px;padding:12px 18px;font-weight:900;cursor:pointer}
+.font-size-card label{display:grid;gap:10px;font-weight:800}
+.font-size-card label span{display:flex;align-items:center;gap:12px}
+.font-size-card input[type="range"]{flex:1;accent-color:#168ca5}
+.font-size-card output{min-width:52px;padding:6px 9px;border-radius:7px;background:#e9f5f8;color:#15536a;text-align:center;font-weight:900}
+@media(min-width:761px){.site-search>button[type="submit"],.site-search>.search-filter-toggle{height:48px;min-height:48px}}
+@media(max-width:760px){
+  .site-search>button[type="submit"],.site-search>.search-filter-toggle{height:44px;min-height:44px;min-width:82px;flex-basis:82px;padding:0 10px}
+  .profile-banner-layout{grid-template-columns:minmax(0,1fr) 82px;gap:10px}
+  .profile-banner-layout .avatar-wrap{width:76px;height:76px;flex-basis:76px;border-width:3px}
+  .profile-identity{margin:12px 4px 8px;min-height:0}
+  .profile-name-block{padding:0}
+  .profile-social-layout{width:100%;gap:10px;justify-content:stretch}
+  .profile-social-layout .profile-social-stats{width:auto;flex:1 1 280px}
+  .profile-social-actions{min-width:0;flex:0 0 auto}
+  .profile-social-actions .share-profile-button{padding:10px 12px;font-size:.75rem}
+  .profile-social-actions .share-profile-status{max-width:145px;font-size:.72rem}
+  .profile-signout-footer{justify-content:stretch}
+  .profile-signout-footer #profile-signout{width:100%}
+}
+.footer-educarm-logo{filter:brightness(1.45) drop-shadow(0 1px 2px rgba(255,255,255,.16))}
+.effects-extras-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,.8fr);align-items:stretch;gap:16px;margin:18px 0}.effects-extras-grid>.profile-info{margin:0}.effects-extras-grid .font-size-card{display:flex;flex-direction:column;justify-content:center}@media(max-width:760px){.effects-extras-grid{grid-template-columns:1fr}}

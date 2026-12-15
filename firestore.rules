@@ -19,9 +19,10 @@ service cloud.firestore {
     }
     function validSettings(settings) {
       return settings is map
-        && settings.keys().hasOnly(['theme','font','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds','addressAs'])
+        && settings.keys().hasOnly(['theme','font','fontScale','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds','addressAs'])
         && (!('theme' in settings) || settings.theme in ['light','dark','system'])
         && (!('font' in settings) || settings.font in ['sans','serif','dyslexic'])
+        && (!('fontScale' in settings) || (settings.fontScale is int && settings.fontScale >= 85 && settings.fontScale <= 130))
         && (!('notifications' in settings) || settings.notifications is bool)
         && (!('linkCheck' in settings) || settings.linkCheck is bool)
         && (!('colorblind' in settings) || settings.colorblind is bool)
@@ -75,7 +76,7 @@ service cloud.firestore {
         && (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048))
         && (!('provider' in request.resource.data) || request.resource.data.provider in ['password','google.com','anonymous'])
         && (!('settings' in request.resource.data) || validSettings(request.resource.data.settings));
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && (request.auth.uid == userId || isDevelopmentTeam());
       allow update: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.uid == resource.data.uid
@@ -94,6 +95,16 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['token','updatedAt'])
           && request.resource.data.token is string
           && request.resource.data.token.size() <= 4096;
+      }
+      match /notificationState/{stateId} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null
+          && request.auth.uid == userId
+          && stateId == 'read'
+          && request.resource.data.keys().hasOnly(['readIds','updatedAt'])
+          && request.resource.data.readIds is list
+          && request.resource.data.readIds.size() <= 200;
+        allow delete: if request.auth != null && request.auth.uid == userId;
       }
     }
     match /publicProfiles/{userId} {

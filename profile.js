@@ -23,6 +23,7 @@ function applySettings(){
   if(settings.visualMode&&settings.visualMode!=='standard')document.body.classList.add(settings.visualMode);
   document.body.classList.toggle('epilepsy-safe',settings.epilepsy===true);
   document.body.classList.toggle('effects-static',settings.animations===false);
+  document.documentElement.style.setProperty('--pea-font-scale',String(Math.max(85,Math.min(130,Number(settings.fontScale)||100))/100));
   const intensity=Math.max(0,Math.min(100,Number(settings.rgbIntensity)||0));document.body.style.setProperty('--rgb-intensity',String(intensity/100));document.body.style.setProperty('--rgb-glow',`${Math.round(intensity*.06)}px`);
   document.dispatchEvent(new CustomEvent('pea-effects-updated',{detail:{settings}}));
 }
@@ -74,6 +75,7 @@ function fill(){
   $('epilepsy-toggle').setAttribute('aria-pressed',String(Boolean(settings.epilepsy)));
   $('snow-count').value=settings.snowCount??70;$('snow-count-output').value=settings.snowCount??70;
   $('rgb-intensity').value=settings.rgbIntensity??45;$('rgb-intensity-output').value=settings.rgbIntensity??45;
+  if($('font-scale-setting')){$('font-scale-setting').value=settings.fontScale??100;$('font-scale-output').value=`${settings.fontScale??100}%`}
   $('animations-toggle').checked=settings.animations!==false;
   document.querySelectorAll('[data-visual-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.visualMode===(settings.visualMode||'standard'))));
   document.querySelectorAll('[name="visual-mode"]').forEach(r=>r.checked=r.value===(settings.visualMode||'standard'));
@@ -84,7 +86,10 @@ async function load(){
   delete profile.publicId;
   try{settings={...settings,...JSON.parse(localStorage.getItem('pea-site-settings')||'{}'),...JSON.parse(localStorage.getItem(settingsCacheKey)||'{}')}}catch{}
   profile.avatarURL=localStorage.getItem(`pea-avatar-${user.uid}`)||null;profile.bannerURL=localStorage.getItem(`pea-banner-${user.uid}`)||null;
-  fill();$('profile-loading').hidden=true;$('profile-content').hidden=false;applySettings();
+  try { fill(); applySettings(); }
+  catch(error) { console.error('Profile initial render failed',error); if($('profile-save-status'))setStatus('Se abrió el perfil, pero algunas opciones no pudieron cargarse. Recarga la página para reintentarlo.',true); }
+  if($('profile-loading'))$('profile-loading').hidden=true;
+  if($('profile-content'))$('profile-content').hidden=false;
 
   // Firestore is a background refresh: slow/offline reads must never block the profile UI.
   void Promise.allSettled([getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'users',user.uid))]).then(([publicResult,privateResult])=>{
@@ -255,6 +260,10 @@ $('copy-push-token').addEventListener('click',async()=>{if(!pushToken)return;try
 async function persistEffectSettings(){applySettings();try{await setDoc(doc(db,'users',user.uid),{uid:user.uid,settings,updatedAt:serverTimestamp()},{merge:true});if($('account-action-status'))$('account-action-status').textContent='Preferencias de efectos guardadas.'}catch(error){if($('account-action-status'))$('account-action-status').textContent=`No se guardaron los efectos. Código: ${error.code||'error'}`}}
 document.querySelectorAll('[data-visual-mode]').forEach(button=>button.addEventListener('click',async()=>{settings.visualMode=settings.visualMode===button.dataset.visualMode?'standard':button.dataset.visualMode;await persistEffectSettings()}));
 for(const id of ['snow-count','rgb-intensity'])$(id).addEventListener('input',()=>{const key=id==='snow-count'?'snowCount':'rgbIntensity',out=id==='snow-count'?'snow-count-output':'rgb-intensity-output';settings[key]=Number($(id).value);$(out).value=settings[key];applySettings()});
+if($('font-scale-setting')){
+  $('font-scale-setting').addEventListener('input',event=>{settings.fontScale=Number(event.target.value);$('font-scale-output').value=`${settings.fontScale}%`;applySettings()});
+  $('font-scale-setting').addEventListener('change',persistEffectSettings);
+}
 for(const id of ['snow-count','rgb-intensity','animations-toggle'])$(id).addEventListener('change',async()=>{if(id==='animations-toggle')settings.animations=$(id).checked;else settings[id==='snow-count'?'snowCount':'rgbIntensity']=Number($(id).value);await persistEffectSettings()});
 $('colorblind-toggle').addEventListener('click',async()=>{settings.colorblind=!settings.colorblind;$('colorblind-toggle').setAttribute('aria-pressed',String(settings.colorblind));await saveSettings()});
 $('vision-toggle').addEventListener('click',async()=>{settings.vision=!settings.vision;$('vision-toggle').setAttribute('aria-pressed',String(settings.vision));$('vision-help').hidden=!settings.vision;$('speak-page').hidden=!settings.vision;await saveSettings()});
@@ -301,7 +310,7 @@ $('download-data').addEventListener('click',async()=>{
 });
 $('delete-account').addEventListener('click',async()=>{if(!confirm('¿Seguro que quieres eliminar tu cuenta y perfil? Esta acción no se puede deshacer.'))return;try{await reauthenticate();const [asStudent,asParent,pushTokens]=await Promise.all([getDocs(query(collection(db,'parentLinks'),where('studentUid','==',user.uid))),getDocs(query(collection(db,'parentLinks'),where('parentUid','==',user.uid))),getDocs(collection(db,'users',user.uid,'pushTokens'))]);const links=new Map([...asStudent.docs,...asParent.docs].map(item=>[item.id,item]));for(const item of links.values()){const data=item.data(),slot=doc(db,'parentLinkSlots',data.studentUid),slotSnap=await getDoc(slot),batch=writeBatch(db);batch.delete(item.ref);if(slotSnap.exists()&&slotSnap.data().linkId===item.id)batch.delete(slot);await batch.commit()}await Promise.all(pushTokens.docs.map(item=>deleteDoc(item.ref)));await deleteDoc(doc(db,'publicProfiles',user.uid,'media','images'));await deleteDoc(doc(db,'publicProfiles',user.uid));await deleteDoc(doc(db,'users',user.uid));localStorage.removeItem(`pea-avatar-${user.uid}`);localStorage.removeItem(`pea-banner-${user.uid}`);localStorage.removeItem(`pea-push-token-${user.uid}`);await deleteUser(user);location.href=new URL('./',document.baseURI).href}catch(error){$('account-action-status').textContent=`No se pudo eliminar la cuenta. Código: ${error.code||error.message}`}});
 $('profile-signout').addEventListener('click',async()=>{await signOut(auth);location.href=new URL('login/',document.baseURI).href});
-onAuthStateChanged(auth,authenticatedUser=>{if(!authenticatedUser||authenticatedUser.isAnonymous){location.href=new URL('login/?return=perfil/',document.baseURI).href;return}user=authenticatedUser;load()});
+onAuthStateChanged(auth,authenticatedUser=>{if(!authenticatedUser||authenticatedUser.isAnonymous){location.href=new URL('login/?return=perfil/',document.baseURI).href;return}user=authenticatedUser;void load().catch(error=>{console.error('Profile load failed',error);if($('profile-loading'))$('profile-loading').hidden=true;if($('profile-content'))$('profile-content').hidden=false;if($('profile-save-status'))setStatus('No se pudieron sincronizar algunos datos. Puedes usar las opciones disponibles y volver a intentar más tarde.',true)})});
 
 
 

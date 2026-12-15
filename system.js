@@ -190,7 +190,7 @@ $('export-votes').addEventListener('click', () => {
 function directoryRow(item) {
   const data = item.data();
   const row = document.createElement('article'); row.className = 'system-user-row';
-  for (const value of [data.visibleName || 'Sin nombre visible', data.rank || 'Usuario']) {
+  for (const value of [data.visibleName || data.displayName || data.email || 'Sin nombre visible', data.rank || 'Usuario']) {
     const cell = document.createElement('strong'); cell.textContent = value; row.append(cell);
   }
   const view = document.createElement('button'); view.type = 'button'; view.textContent = 'VER PERFIL'; view.addEventListener('click', () => showUser(item.id));
@@ -201,9 +201,9 @@ function directoryRow(item) {
 async function showUser(uid) {
   if (!authorized) return;
   try {
-    const [directory, profile, role, deletion] = await Promise.all([getDoc(doc(db, 'adminUserDirectory', uid)), getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'adminRoles', uid)), getDoc(doc(db, 'accountDeletionRequests', uid))]);
-    if (!directory.exists() || !profile.exists()) throw new Error('No se encontró el registro de esa cuenta.');
-    const data = { ...directory.data(), ...profile.data(), activeGob: role.exists() && role.data().active === true, deletion: deletion.exists() && deletion.data().status === 'pending' ? deletion.data() : null };
+    const [account, profile, role, deletion] = await Promise.all([getDoc(doc(db, 'users', uid)), getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'adminRoles', uid)), getDoc(doc(db, 'accountDeletionRequests', uid))]);
+    if (!account.exists() && !profile.exists()) throw new Error('No se encontró el registro de esa cuenta.');
+    const data = { ...(account.exists() ? account.data() : {}), ...(profile.exists() ? profile.data() : {}), activeGob: role.exists() && role.data().active === true, deletion: deletion.exists() && deletion.data().status === 'pending' ? deletion.data() : null };
     selectedUser = { uid, ...data };
     $('target-name').textContent = data.visibleName || 'Sin nombre visible';
     $('target-rank').textContent = data.rank || 'Usuario';
@@ -223,14 +223,16 @@ async function searchDirectory() {
   if (userSearchMode === 'list') {
     $('system-user-list').textContent = 'Cargando lista…';
     try {
-      const snap = await getDocs(query(collection(db, 'adminUserDirectory'), orderBy('visibleName'), limit(100)));
+      const snap = await getDocs(query(collection(db, 'users'), limit(100)));
       const host = $('system-user-list'); host.replaceChildren();
       const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading';
       ['NOMBRE VISIBLE', 'RANGO', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading);
-      snap.forEach(item => host.append(directoryRow(item)));
-      if (snap.empty) host.textContent = 'No hay registros en el directorio. Ejecuta la sincronización inicial de Firebase Functions.';
+      const rows = await Promise.all(snap.docs.map(async account => { const profile = await getDoc(doc(db, 'publicProfiles', account.id)); return { id: account.id, data: () => ({ ...account.data(), ...(profile.exists() ? profile.data() : {}) }) }; }));
+      rows.sort((a,b)=>String(a.data().visibleName||a.data().displayName||a.data().email||'').localeCompare(String(b.data().visibleName||b.data().displayName||b.data().email||''),'es'));
+      rows.forEach(item => host.append(directoryRow(item)));
+      if (snap.empty) host.textContent = 'No hay cuentas registradas.';
       announce('user-status', `Se muestran ${snap.size} registros (máximo 100 por consulta).`);
-    } catch (error) { announce('user-status', `No se pudo cargar la lista (${error.code || 'Functions pendientes o Rules'}).`, true); }
+    } catch (error) { announce('user-status', `No se pudo cargar la lista (${error.code || 'revisa las reglas de Firestore'}).`, true); }
     return;
   }
   if (!term) return announce('user-status', 'Escribe un criterio de búsqueda.', true);
@@ -238,17 +240,16 @@ async function searchDirectory() {
   try {
     if (userSearchMode === 'uid') {
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(term)) throw new Error('El UID no tiene un formato válido.');
-      const snap = await getDoc(doc(db, 'adminUserDirectory', term));
+      const snap = await getDoc(doc(db, 'users', term));
       $('system-user-list').replaceChildren();
-      if (snap.exists()) $('system-user-list').append(directoryRow(snap)); else $('system-user-list').textContent = 'No se encontró el UID.';
+      if (snap.exists()) { const profile = await getDoc(doc(db, 'publicProfiles', term)); const item = { id: term, data: () => ({ ...snap.data(), ...(profile.exists() ? profile.data() : {}) }) }; $('system-user-list').append(directoryRow(item)); } else $('system-user-list').textContent = 'No se encontró el UID.';
       if (snap.exists()) await showUser(snap.id);
     } else {
-      const field = 'emailLower';
       const value = term.toLocaleLowerCase('es');
-      const snap = await getDocs(query(collection(db, 'adminUserDirectory'), where(field, '==', value), limit(20)));
+      const snap = await getDocs(query(collection(db, 'users'), where('email', '==', value), limit(20)));
       const host = $('system-user-list'); host.replaceChildren();
       if (snap.empty) host.textContent = 'No se encontraron coincidencias.';
-      else { const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading'; ['NOMBRE VISIBLE', 'RANGO', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading); snap.forEach(item => host.append(directoryRow(item))); }
+      else { const heading = document.createElement('div'); heading.className = 'system-user-row system-user-row-heading'; ['NOMBRE VISIBLE', 'RANGO', 'PERFIL', 'OPCIONES'].forEach(text => { const cell = document.createElement('span'); cell.textContent = text; heading.append(cell); }); host.append(heading); for (const item of snap.docs) { const publicProfile = await getDoc(doc(db, 'publicProfiles', item.id)); if (publicProfile.exists()) host.append(directoryRow(publicProfile)); } }
     }
   } catch (error) { announce('user-status', `No se pudo completar la búsqueda (${error.code || error.message || 'error'}).`, true); }
 }
@@ -263,11 +264,11 @@ document.querySelectorAll('[data-user-search]').forEach(button => button.addEven
   if (userSearchMode === 'list') searchDirectory();
 }));
 $('user-lookup-form').addEventListener('submit', event => { event.preventDefault(); searchDirectory(); });
+$('backfill-users').textContent = 'ACTUALIZAR LISTA';
 $('backfill-users').addEventListener('click', async () => {
   if (!authorized) return;
-  announce('user-status', 'Sincronizando registros existentes con el directorio…');
-  try { const result = await httpsCallable(functions, 'backfillAdminUserDirectory')(); announce('user-status', `Sincronización terminada. Registros nuevos: ${result.data.processed}.`); if (userSearchMode === 'list') await searchDirectory(); }
-  catch (error) { announce('user-status', `No se pudo sincronizar. Despliega primero Firebase Functions (${error.code || 'error'}).`, true); }
+  announce('user-status', 'Actualizando perfiles desde Firestore…');
+  await searchDirectory();
 });
 $('view-user-profile').addEventListener('click', () => {
   if (!selectedUser) return;
