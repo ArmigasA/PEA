@@ -40,7 +40,7 @@ function safeCss(css) {
 
 if (page && main) {
   const requiredUpdate = page === 'actualizacion'
-    ? main.querySelector('#update-1-29-11')?.cloneNode(true)
+    ? main.querySelector('#update-1-30a')?.cloneNode(true)
     : null;
   const requiredSubjects = page === 'recursos'
     ? main.querySelector('.subject-grid')?.cloneNode(true)
@@ -52,7 +52,7 @@ if (page && main) {
       if (typeof data.mainHtml === 'string' && data.mainHtml.length <= 650000) {
         main.innerHTML = clean(data.mainHtml);
         if (requiredUpdate) {
-          const outdated = main.querySelector('#update-1-29-11');
+          const outdated = main.querySelector('#update-1-30a');
           if (outdated) outdated.replaceWith(requiredUpdate);
           else main.insertBefore(requiredUpdate, main.firstChild);
         }

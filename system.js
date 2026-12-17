@@ -288,7 +288,7 @@ $('user-more-options').addEventListener('change', async event => {
   if (choice === 'movements') {
     panel.append(Object.assign(document.createElement('h3'), { textContent: 'Movimientos de la cuenta' }));
     const entries = [];
-    for (const survey of ['update-1-27-11', 'update-1-28-11', 'update-1-29-11', 'news-project-pea']) {
+    for (const survey of ['update-1-27-11', 'update-1-28-11', 'update-1-29-11', 'update-1-30a', 'news-project-pea']) {
       const ballot = await getDoc(doc(db, 'votes', survey, 'ballots', selectedUser.uid));
       if (ballot.exists()) entries.push(`${survey}: ${ballot.data().choice} · ${ballot.data().updatedAt?.toDate?.().toLocaleString('es-AR') || 'fecha pendiente'}`);
     }

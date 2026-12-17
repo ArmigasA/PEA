@@ -262,7 +262,7 @@ service cloud.firestore {
       allow create, update: if signedIn()
         && siteMode() == 'normal'
         && request.auth.uid == uid
-        && contentId in ['update-1-27-11', 'update-1-28-11', 'update-1-29-11', 'news-project-pea']
+        && contentId in ['update-1-27-11', 'update-1-28-11', 'update-1-29-11', 'update-1-30a', 'news-project-pea']
         && request.resource.data.keys().hasOnly(['uid','choice','updatedAt'])
         && request.resource.data.uid == uid
         && request.resource.data.choice is string
@@ -372,7 +372,7 @@ service cloud.firestore {
         && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
         && (!('targetUid' in request.resource.data) || request.resource.data.targetUid is string)
         && (!('pageId' in request.resource.data) || request.resource.data.pageId is string)
-        && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','update-1-29-11','news-project-pea'])
+        && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','update-1-29-11','update-1-30a','news-project-pea'])
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['normal','shielded','update','lockdown'])
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
