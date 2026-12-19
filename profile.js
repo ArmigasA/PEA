@@ -1,4 +1,6 @@
+import {builtins,loadCatalog} from './collectibles.js';
 import {app,auth,db,fcmVapidKey} from './firebase-config.js';
+import {saveUserSettings} from './settings-store.js';
 import {onAuthStateChanged,EmailAuthProvider,GoogleAuthProvider,reauthenticateWithCredential,reauthenticateWithPopup,updateEmail,updatePassword,deleteUser,signOut,getIdToken} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {doc,getDoc,setDoc,serverTimestamp,deleteDoc,deleteField,collection,getDocs,query,where,writeBatch,onSnapshot,limit,startAfter} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import {getMessaging,getToken,deleteToken,isSupported} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js';
@@ -43,10 +45,11 @@ function fill(){
   $('bio').value=profile.bio||'';
   $('bio-count').value=$('bio').value.length;
   if(profile.rank==='Padre')profile.rank='Adulto';
-  const managedRank=['Equipo de Desarrollo','GOB'].includes(profile.rank);
+  if(profile.rank==='GOB'){profile.rank='Usuario';profile.badges=[];}
+  const managedRank=profile.rank==='Equipo de Desarrollo';
   $('rank').hidden=managedRank;$('rank').disabled=managedRank;$('editable-rank-field').hidden=managedRank;
   $('managed-rank-field').hidden=!managedRank;
-  $('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'GOB');
+  $('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'Usuario');
   $('rank').value=managedRank?'':(profile.rank||'');
   $('parental-dashboard-link').hidden=!['Adulto','Equipo de Desarrollo','Estudiante'].includes(profile.rank);
   $('followers-count').textContent=profile.followersCount||0;$('following-count').textContent=profile.followingCount||0;
@@ -57,17 +60,10 @@ function fill(){
   document.querySelectorAll('[data-address-as]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.addressAs===(profile.addressAs||settings.addressAs||''))));
   const developerBadge=$('developer-badge');
   if(developerBadge){
-    developerBadge.hidden=!(isDev||profile.rank==='GOB');
-    developerBadge.innerHTML=profile.rank==='GOB'?'<img src="badge-gob.png" alt="Insignia del rango GOB">GOB':'<img src="badge-equipo-desarrollo.png" alt="Insignia de Desarrollador">DESARROLLADOR';
+    developerBadge.hidden=!isDev;
+    developerBadge.innerHTML='<img src="badge-equipo-desarrollo.png" alt="Insignia de Desarrollador">DESARROLLADOR';
     developerBadge.disabled=!isDev;
   }
-  const extraBadges=Array.isArray(profile.badges)?profile.badges:[];
-  const badgeOptions=$('developer-badge-options');
-  if(badgeOptions)badgeOptions.hidden=!(isDev&&DEVELOPER_UIDS.has(user.uid));
-  const gobToggle=$('gob-badge-toggle');
-  if(gobToggle)gobToggle.checked=isDev&&extraBadges.includes('gob');
-  const secondaryBadge=$('secondary-profile-badge');
-  if(secondaryBadge)secondaryBadge.hidden=!(isDev&&extraBadges.includes('gob'));
   $('system-tab')?.toggleAttribute('hidden',!(isDev&&sessionStorage.getItem('pea-system-unlocked')==='true'));
   (profile.socialLinks||[]).forEach((value,index)=>{if(index<3)$(`social-${index+1}`).value=value});
   if(profile.avatarURL){$('avatar-preview').src=profile.avatarURL;$('avatar-preview').hidden=false;$('avatar-initial').hidden=true;const header=$('header-avatar');if(header){header.src=profile.avatarURL;header.hidden=false;$('profile-initial').hidden=true}}
@@ -160,17 +156,15 @@ async function showFollowList(kind,append=false){
 }
 $('followers-count-button')?.addEventListener('click',()=>showFollowList('followers'));
 $('following-count-button')?.addEventListener('click',()=>showFollowList('following'));
-function collectProfile(){const rank=['Equipo de Desarrollo','GOB'].includes(profile.rank)?profile.rank:$('rank').value,isDev=rank==='Equipo de Desarrollo';return{visibleName:$('visible-name').value.trim(),bio:$('bio').value.trim(),addressAs:settings.addressAs||profile.addressAs||'',bioGifUrl:isDev?($('dev-gif-url')?.value.trim()||''):'',socialLinks:[1,2,3].map(i=>$(`social-${i}`)?.value.trim()||'').filter(Boolean),rank,developerBadge:isDev,badges:isDev?['developer',...($('gob-badge-toggle')?.checked?['gob']:[])]:[],updatedAt:serverTimestamp()}}
+function collectProfile(){const rank=profile.rank==='Equipo de Desarrollo'?profile.rank:$('rank').value,isDev=rank==='Equipo de Desarrollo';return{visibleName:$('visible-name').value.trim(),bio:$('bio').value.trim(),addressAs:settings.addressAs||profile.addressAs||'',bioGifUrl:isDev?($('dev-gif-url')?.value.trim()||''):'',socialLinks:[1,2,3].map(i=>$(`social-${i}`)?.value.trim()||'').filter(Boolean),rank,developerBadge:isDev,badges:isDev?['developer']:[],updatedAt:serverTimestamp()}}
 function queueProfileSave(){
   clearTimeout(saveTimer);
   const name=$('visible-name').value.trim()||'Mi Perfil';
   $('profile-heading').textContent=name;$('welcome-name').textContent=name;$('avatar-initial').textContent=(name[0]||'U').toLocaleUpperCase('es');
   const reserved=isReservedDeveloperName(name),developerRole=profile.rank==='Equipo de Desarrollo';
-  if($('developer-badge'))$('developer-badge').hidden=!(developerRole||profile.rank==='GOB');
+  if($('developer-badge'))$('developer-badge').hidden=!developerRole;
   if(reserved&&!developerAuthorized){setStatus('Ese nombre requiere el acceso autorizado del Equipo de Desarrollo.',true);return}
   if($('parental-dashboard-link'))$('parental-dashboard-link').hidden=!['Adulto','Equipo de Desarrollo','Estudiante'].includes(profile.rank||$('rank').value);
-  if($('developer-badge-options'))$('developer-badge-options').hidden=!(profile.rank==='Equipo de Desarrollo'&&DEVELOPER_UIDS.has(user.uid));
-  if($('secondary-profile-badge'))$('secondary-profile-badge').hidden=!(profile.rank==='Equipo de Desarrollo'&&$('gob-badge-toggle')?.checked);
   $('bio-count').value=$('bio').value.length;setStatus('Guardando cambios…');
   saveTimer=setTimeout(async()=>{
     const data=collectProfile();
@@ -185,12 +179,11 @@ function queueProfileSave(){
 for(const id of ['visible-name','bio','social-1','social-2','social-3','rank','dev-gif-url']){ const field=$(id); if(!field)continue; field.addEventListener('input',queueProfileSave);field.addEventListener('change',queueProfileSave); }
 $('visible-name')?.addEventListener('blur',()=>{if(isReservedDeveloperName($('visible-name').value)&&!developerAuthorized)openDeveloperGate()});
 $('rank')?.addEventListener('change',queueProfileSave);
-$('gob-badge-toggle')?.addEventListener('change',()=>{if(!developerAuthorized){openDeveloperGate();return}queueProfileSave()});
 function openDeveloperGate(){
   const allowed=DEVELOPER_UIDS.has(user.uid);$('developer-gate').hidden=false;$('developer-password').value='';$('developer-login-form').hidden=!allowed;$('developer-password').disabled=!allowed;
   $('developer-gate-status').textContent=allowed?'Confirma tu contraseña de Firebase.':'Esta cuenta de Firebase todavía no está autorizada para el acceso del equipo.';
 }
-$('developer-cancel')?.addEventListener('click',()=>{$('developer-gate').hidden=true;$('visible-name').value=profile.visibleName||'';$('rank').value=['Equipo de Desarrollo','GOB'].includes(profile.rank)?'':(profile.rank||'');$('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'GOB');if($('gob-badge-toggle'))$('gob-badge-toggle').checked=Array.isArray(profile.badges)&&profile.badges.includes('gob');$('profile-heading').textContent=profile.visibleName||'Mi Perfil';setStatus('No se aplicaron los cambios reservados.')});
+$('developer-cancel')?.addEventListener('click',()=>{$('developer-gate').hidden=true;$('visible-name').value=profile.visibleName||'';$('rank').value=profile.rank==='Equipo de Desarrollo'?'':(profile.rank||'');$('managed-rank-display').value=profile.rank==='Equipo de Desarrollo'?'Desarrollador':(profile.rank||'Usuario');$('profile-heading').textContent=profile.visibleName||'Mi Perfil';setStatus('No se aplicaron los cambios reservados.')});
 $('developer-login-form')?.addEventListener('submit',async event=>{event.preventDefault();if(!DEVELOPER_UIDS.has(user.uid)){openDeveloperGate();return}if(!user.providerData.some(provider=>provider.providerId==='password')){$('developer-gate-status').textContent='Esta verificación requiere una cuenta Firebase con correo y contraseña.';return}try{const credential=EmailAuthProvider.credential(user.email,$('developer-password').value);await reauthenticateWithCredential(user,credential);developerAuthorized=true;$('developer-gate').hidden=true;if($('developer-badge'))$('developer-badge').hidden=profile.rank!=='Equipo de Desarrollo';queueProfileSave()}catch(error){$('developer-gate-status').textContent=error.code==='auth/invalid-credential'?'Contraseña incorrecta.':'No se pudo confirmar el acceso. Revisa la cuenta Firebase.'}});
 $('bio')?.addEventListener('input',()=>{if($('bio-count'))$('bio-count').value=$('bio').value.length});
 document.querySelectorAll('[data-address-as]').forEach(button=>button.addEventListener('click',async()=>{
@@ -240,7 +233,7 @@ async function saveSettings(){
   settings.theme=$('theme-setting').value;settings.font=$('font-setting').value;
   settings.notifications=$('notifications-setting').checked;settings.linkCheck=$('link-check-setting').checked;
   applySettings();
-  try{await setDoc(doc(db,'users',user.uid),{uid:user.uid,settings,updatedAt:serverTimestamp()},{merge:true});try{localStorage.setItem(`pea-settings-cache-${user.uid}`,JSON.stringify(settings))}catch{}$('account-action-status').textContent='Preferencias guardadas.';document.dispatchEvent(new CustomEvent('pea-notifications-updated',{detail:{settings}}))}
+  try{await saveUserSettings(user.uid,settings);try{localStorage.setItem(`pea-settings-cache-${user.uid}`,JSON.stringify(settings))}catch{}$('account-action-status').textContent='Preferencias guardadas.';document.dispatchEvent(new CustomEvent('pea-notifications-updated',{detail:{settings}}))}
   catch(error){$('account-action-status').textContent=`No se guardó la configuración. Código: ${error.code||'error'}`}
 }
 for(const id of ['theme-setting','font-setting','notifications-setting','link-check-setting'])$(id)?.addEventListener('change',async()=>{
@@ -263,7 +256,7 @@ async function disablePushSubscription(){
   localStorage.removeItem(`pea-push-token-${user.uid}`);pushToken='';$('copy-push-token').hidden=true;$('push-status').textContent='La suscripción push se quitó.';settings.browserPush=false;
 }
 $('copy-push-token')?.addEventListener('click',async()=>{if(!pushToken)return;try{await navigator.clipboard.writeText(pushToken);$('push-status').textContent='Token de prueba copiado. Úsalo solo en Firebase Console.'}catch{$('push-status').textContent=`Copia este token privado para la prueba: ${pushToken}`}});
-async function persistEffectSettings(){applySettings();try{await setDoc(doc(db,'users',user.uid),{uid:user.uid,settings,updatedAt:serverTimestamp()},{merge:true});if($('account-action-status'))$('account-action-status').textContent='Preferencias de efectos guardadas.'}catch(error){if($('account-action-status'))$('account-action-status').textContent=`No se guardaron los efectos. Código: ${error.code||'error'}`}}
+async function persistEffectSettings(){applySettings();try{await saveUserSettings(user.uid,settings);if($('account-action-status'))$('account-action-status').textContent='Preferencias guardadas.'}catch(error){if($('account-action-status'))$('account-action-status').textContent=`No se guardaron las preferencias. Código: ${error.code||'error'}`}}
 document.querySelectorAll('[data-visual-mode]').forEach(button=>button.addEventListener('click',async()=>{settings.visualMode=settings.visualMode===button.dataset.visualMode?'standard':button.dataset.visualMode;await persistEffectSettings()}));
 for(const id of ['snow-count','rgb-intensity'])$(id)?.addEventListener('input',()=>{const key=id==='snow-count'?'snowCount':'rgbIntensity',out=id==='snow-count'?'snow-count-output':'rgb-intensity-output';settings[key]=Number($(id).value);if($(out))$(out).value=settings[key];applySettings()});
 if($('font-scale-setting')){
@@ -297,16 +290,19 @@ $('download-data')?.addEventListener('click',async()=>{
   if(!user)return;
   const button=$('download-data');button.disabled=true;$('account-action-status').textContent='Preparando tu archivo de datos…';
   try{
-    const [privateSnap,publicSnap,mediaSnap]=await Promise.all([getDoc(doc(db,'users',user.uid)),getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'publicProfiles',user.uid,'media','images'))]);
+    const [privateSnap,publicSnap,mediaSnap,collectionSnap]=await Promise.all([getDoc(doc(db,'users',user.uid)),getDoc(doc(db,'publicProfiles',user.uid)),getDoc(doc(db,'publicProfiles',user.uid,'media','images')),getDoc(doc(db,'userCollectibles',user.uid))]);
     const account=privateSnap.exists()?privateSnap.data():{};
     const profile=publicSnap.exists()?publicSnap.data():{};
     const media=mediaSnap.exists()?mediaSnap.data():{};
+    const collectibles=collectionSnap.exists()?collectionSnap.data():{};
+    const catalog=await loadCatalog().catch(()=>new Map(builtins.map(item=>[item.id,item])));
+    const collectionNames=ids=>Array.isArray(ids)&&ids.length?ids.map(id=>catalog.get(id)?.name||id).join(', '):'Sin registros';
     const name=profile.visibleName||user.displayName||(user.email?user.email.split('@')[0]:'Usuario');
     const links=Array.isArray(profile.socialLinks)&&profile.socialLinks.length?profile.socialLinks.map((value,index)=>'  '+(index+1)+'. '+value).join('\n'):'  Sin enlaces registrados';
     const settings=account.settings||{};
     const preferences=['Proveedor de inicio de sesión: '+(account.provider||user.providerData[0]?.providerId||'No disponible'),'Tema: '+(settings.theme||'No especificado'),'Tipografía: '+(settings.font||'No especificada'),'Idioma: '+(settings.language||'No especificado'),'Notificaciones del sitio: '+(settings.notifications?'Activadas':'Desactivadas'),'Notificaciones del navegador: '+(settings.browserPush?'Activadas':'Desactivadas'),'Verificación de enlaces (SVL): '+(settings.linkCheck?'Activada':'Desactivada'),'Filtro para daltonismo: '+(settings.colorblind?'Activado':'Desactivado'),'Asistencia de visión: '+(settings.vision?'Activada':'Desactivada'),'Reducción de movimiento: '+(settings.epilepsy?'Activada':'Desactivada'),'Modo visual: '+(settings.visualMode||'Estándar'),'Generación de nieve: '+(settings.snowCount??70),'Intensidad RGB: '+(settings.rgbIntensity??45),'Animaciones: '+(settings.animations===false?'Desactivadas':'Activadas'),'Notificaciones marcadas como leídas: '+(Array.isArray(settings.notificationReadIds)?settings.notificationReadIds.length:0)].join('\n');
     const emitted=dateForExport(new Date());
-    const content=['Datos de Cuenta ('+name+')','Fecha de Emisión: '+emitted,'','-----------------------------','','La siguiente información corresponde a una recopilación de los datos asociados a tu cuenta dentro del sitio web de la PEA (Portal Educativo Armiguense). El acceso a los datos privados de la cuenta está limitado a su titular; el Personal de Desarrollo solo puede consultar la información autorizada por las reglas del sitio para tareas de moderación y seguridad, conforme a las Políticas de Privacidad. Ante cualquier duda, puedes contactarte al Gmail: armigas.aa@gmail.com o solicitar la eliminación de tus datos según los Términos y Condiciones y las Políticas de Privacidad.','Este archivo contiene los datos de cuenta y perfil disponibles desde tu sesión. No incluye contraseñas, credenciales ni tokens de seguridad.','','-----------------------------','','Fecha de Registro: '+dateForExport(user.metadata.creationTime),'Correo Electrónico: '+(user.email||account.email||'No registrado'),'Nombre Visible: '+name,'Cómo le gusta que le digan: '+({hombre:'Hombre',mujer:'Mujer',otro:'Otro'})[profile.addressAs||account.settings?.addressAs]||'No especificado','Biografía: '+(profile.bio||'Sin biografía registrada'),'Rango: '+(profile.rank||'Usuario'),'Enlaces adheridos:',links,'','Preferencias guardadas:',preferences,'','Imágenes del perfil:','Foto de perfil personalizada: '+(media.avatarData?'Sí':'No'),'Banner personalizado: '+(media.bannerData?'Sí':'No'),'','Dispositivos Conectados (Sesión Activa):',currentDeviceForExport(),'','Nota: el navegador informa únicamente sobre el dispositivo de esta sesión. El portal no mantiene un inventario completo de dispositivos conectados.'].join('\n');
+    const content=['Datos de Cuenta ('+name+')','Fecha de Emisión: '+emitted,'','-----------------------------','','La siguiente información corresponde a una recopilación de los datos asociados a tu cuenta dentro del sitio web de la PEA (Portal Educativo Armiguense). El acceso a los datos privados de la cuenta está limitado a su titular; el Personal de Desarrollo solo puede consultar la información autorizada por las reglas del sitio para tareas de moderación y seguridad, conforme a las Políticas de Privacidad. Ante cualquier duda, puedes contactarte al Gmail: armigas.aa@gmail.com o solicitar la eliminación de tus datos según los Términos y Condiciones y las Políticas de Privacidad.','Este archivo contiene los datos de cuenta y perfil disponibles desde tu sesión. No incluye contraseñas, credenciales ni tokens de seguridad.','','-----------------------------','','Fecha de Registro: '+dateForExport(user.metadata.creationTime),'Correo Electrónico: '+(user.email||account.email||'No registrado'),'Nombre Visible: '+name,'Cómo le gusta que le digan: '+({hombre:'Hombre',mujer:'Mujer',otro:'Otro'})[profile.addressAs||account.settings?.addressAs]||'No especificado','Biografía: '+(profile.bio||'Sin biografía registrada'),'Rango: '+(profile.rank||'Usuario'),'Enlaces adheridos:',links,'Logros: '+collectionNames(collectibles.achievementIds),'Títulos: '+collectionNames(collectibles.titleIds),'Rango visual: '+(catalog.get(collectibles.rankId)?.name||'Sin rango personalizado'),'','Preferencias guardadas:',preferences,'','Imágenes del perfil:','Foto de perfil personalizada: '+(media.avatarData?'Sí':'No'),'Banner personalizado: '+(media.bannerData?'Sí':'No'),'','Dispositivos Conectados (Sesión Activa):',currentDeviceForExport(),'','Nota: el navegador informa únicamente sobre el dispositivo de esta sesión. El portal no mantiene un inventario completo de dispositivos conectados.'].join('\n');
     const blob=new Blob([content],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');
     const safeName=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'usuario';
     link.href=url;link.download='datos-cuenta-'+safeName+'.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -314,7 +310,7 @@ $('download-data')?.addEventListener('click',async()=>{
   }catch(error){$('account-action-status').textContent='No se pudieron solicitar los datos. Código: '+(error.code||'error')}
   finally{button.disabled=false}
 });
-$('delete-account')?.addEventListener('click',async()=>{if(!confirm('¿Seguro que quieres eliminar tu cuenta y perfil? Esta acción no se puede deshacer.'))return;try{await reauthenticate();const [asStudent,asParent,pushTokens]=await Promise.all([getDocs(query(collection(db,'parentLinks'),where('studentUid','==',user.uid))),getDocs(query(collection(db,'parentLinks'),where('parentUid','==',user.uid))),getDocs(collection(db,'users',user.uid,'pushTokens'))]);const links=new Map([...asStudent.docs,...asParent.docs].map(item=>[item.id,item]));for(const item of links.values()){const data=item.data(),slot=doc(db,'parentLinkSlots',data.studentUid),slotSnap=await getDoc(slot),batch=writeBatch(db);batch.delete(item.ref);if(slotSnap.exists()&&slotSnap.data().linkId===item.id)batch.delete(slot);await batch.commit()}await Promise.all(pushTokens.docs.map(item=>deleteDoc(item.ref)));await deleteDoc(doc(db,'publicProfiles',user.uid,'media','images'));await deleteDoc(doc(db,'publicProfiles',user.uid));await deleteDoc(doc(db,'users',user.uid));localStorage.removeItem(`pea-avatar-${user.uid}`);localStorage.removeItem(`pea-banner-${user.uid}`);localStorage.removeItem(`pea-push-token-${user.uid}`);await deleteUser(user);location.href=new URL('./',document.baseURI).href}catch(error){$('account-action-status').textContent=`No se pudo eliminar la cuenta. Código: ${error.code||error.message}`}});
+$('delete-account')?.addEventListener('click',async()=>{if(!confirm('¿Seguro que quieres eliminar tu cuenta y perfil? Esta acción no se puede deshacer.'))return;try{await reauthenticate();const [asStudent,asParent,pushTokens]=await Promise.all([getDocs(query(collection(db,'parentLinks'),where('studentUid','==',user.uid))),getDocs(query(collection(db,'parentLinks'),where('parentUid','==',user.uid))),getDocs(collection(db,'users',user.uid,'pushTokens'))]);const links=new Map([...asStudent.docs,...asParent.docs].map(item=>[item.id,item]));for(const item of links.values()){const data=item.data(),slot=doc(db,'parentLinkSlots',data.studentUid),slotSnap=await getDoc(slot),batch=writeBatch(db);batch.delete(item.ref);if(slotSnap.exists()&&slotSnap.data().linkId===item.id)batch.delete(slot);await batch.commit()}await Promise.all(pushTokens.docs.map(item=>deleteDoc(item.ref)));await deleteDoc(doc(db,'userCollectibles',user.uid));await deleteDoc(doc(db,'publicProfiles',user.uid,'media','images'));await deleteDoc(doc(db,'publicProfiles',user.uid));await deleteDoc(doc(db,'users',user.uid));localStorage.removeItem(`pea-avatar-${user.uid}`);localStorage.removeItem(`pea-banner-${user.uid}`);localStorage.removeItem(`pea-push-token-${user.uid}`);await deleteUser(user);location.href=new URL('./',document.baseURI).href}catch(error){$('account-action-status').textContent=`No se pudo eliminar la cuenta. Código: ${error.code||error.message}`}});
 $('profile-signout')?.addEventListener('click',async()=>{await signOut(auth);location.href=new URL('login/',document.baseURI).href});
 onAuthStateChanged(auth,authenticatedUser=>{if(!authenticatedUser||authenticatedUser.isAnonymous){location.href=new URL('login/?return=perfil/',document.baseURI).href;return}user=authenticatedUser;void load().catch(error=>{console.error('Profile load failed',error);if($('profile-loading'))$('profile-loading').hidden=true;if($('profile-content'))$('profile-content').hidden=false;if($('profile-save-status'))setStatus('No se pudieron sincronizar algunos datos. Puedes usar las opciones disponibles y volver a intentar más tarde.',true)})});
 

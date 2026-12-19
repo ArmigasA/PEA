@@ -35,7 +35,7 @@ service cloud.firestore {
         && (!('language' in settings) || settings.language in ['es','en','pt'])
         && (!('browserPush' in settings) || settings.browserPush is bool)
         && (!('notificationReadIds' in settings) || (settings.notificationReadIds is list && settings.notificationReadIds.size() <= 200))
-        && (!('addressAs' in settings) || settings.addressAs in ['hombre','mujer','otro']);
+        && (!('addressAs' in settings) || settings.addressAs in ['','hombre','mujer','otro']);
     }
     function validProfileGif(data) {
       return !('bioGifUrl' in data)
@@ -79,13 +79,14 @@ service cloud.firestore {
       allow read: if request.auth != null && (request.auth.uid == userId || isDevelopmentTeam());
       allow update: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','displayName','photoURL','provider','updatedAt','settings'])
-        && (!('email' in request.resource.data) || request.resource.data.email == null || (request.resource.data.email is string && request.resource.data.email == request.auth.token.email))
-        && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 100))
-        && (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048))
-        && (!('provider' in request.resource.data) || request.resource.data.provider in ['password','google.com','anonymous'])
-        && (!('settings' in request.resource.data) || validSettings(request.resource.data.settings));
+        && request.resource.data.uid == userId
+        && (!('uid' in resource.data) || resource.data.uid == userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid','email','displayName','photoURL','provider','updatedAt','settings'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || request.resource.data.email == null || (request.resource.data.email is string && request.resource.data.email == request.auth.token.email))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['displayName']) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 100))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['photoURL']) || request.resource.data.photoURL == null || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['provider']) || request.resource.data.provider in ['password','google.com','anonymous'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['settings']) || validSettings(request.resource.data.settings));
       allow delete: if request.auth != null && request.auth.uid == userId;
 
       match /pushTokens/{tokenId} {
@@ -126,7 +127,7 @@ service cloud.firestore {
         && (request.resource.data.rank == 'Equipo de Desarrollo'
           ? isDeveloper(request.auth.uid) && request.resource.data.developerBadge == true
             && request.resource.data.badges.hasAll(['developer'])
-            && request.resource.data.badges.hasOnly(['developer','gob'])
+            && request.resource.data.badges.hasOnly(['developer'])
           : request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
             && request.resource.data.developerBadge == false
             && request.resource.data.badges.size() == 0)
@@ -136,50 +137,20 @@ service cloud.firestore {
       allow update: if signedIn()
         && isDevelopmentTeam()
         && request.auth.uid != userId
-        && resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
-        && request.resource.data.rank == 'GOB'
-        && request.resource.data.developerBadge == false
-        && request.resource.data.updatedAt == request.time
-        && getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.active == true
-        && getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.previousRank == resource.data.rank;
-      allow update: if signedIn()
-        && isDevelopmentTeam()
-        && request.auth.uid != userId
         && resource.data.rank == 'GOB'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','badges','updatedAt'])
         && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
         && request.resource.data.developerBadge == false
         && request.resource.data.updatedAt == request.time
-        && get(/databases/$(database)/documents/adminRoles/$(userId)).data.active == true
-        && getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.active == false;
+        && request.resource.data.badges.size() == 0;
       allow update: if signedIn()
         && isDevelopmentTeam()
         && request.auth.uid != userId
         && resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
         && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','badges','updatedAt'])
         && request.resource.data.developerBadge == false
         && request.resource.data.updatedAt == request.time;
-      allow update: if signedIn()
-        && request.auth.uid == userId
-        && resource.data.rank == 'GOB'
-        && request.resource.data.rank == 'GOB'
-        && request.resource.data.developerBadge == false
-        && request.resource.data.keys().hasOnly(['visibleName','bio','addressAs','bioGifUrl','socialLinks','rank','developerBadge','badges','updatedAt','followersCount','followingCount'])
-        && safeProfileCounters(userId)
-        && request.resource.data.visibleName is string
-        && request.resource.data.visibleName.size() >= 1
-        && request.resource.data.visibleName.size() <= 50
-        && !isReservedDeveloperName(request.resource.data.visibleName)
-        && request.resource.data.bio is string
-        && request.resource.data.bio.size() <= 300
-        && (!('addressAs' in request.resource.data) || request.resource.data.addressAs in ['','hombre','mujer','otro'])
-        && validProfileGif(request.resource.data)
-        && validSocialLinks(request.resource.data.socialLinks)
-        && request.resource.data.badges is list
-        && request.resource.data.badges.size() == 0;
-
       match /media/{mediaId} {
         allow read: if true;
         allow create, update: if request.auth != null
@@ -312,30 +283,42 @@ service cloud.firestore {
     }
     match /adminRoles/{targetUid} {
       allow get, list: if isDevelopmentTeam();
-      allow create: if isDevelopmentTeam()
-        && request.resource.data.keys().hasOnly(['uid','active','previousRank','grantedBy','grantedAt','updatedAt'])
-        && request.resource.data.uid == targetUid
-        && request.resource.data.active == true
-        && request.resource.data.previousRank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
-        && request.resource.data.grantedBy == request.auth.uid
-        && request.resource.data.grantedAt == request.time
+      allow write: if false;
+    }
+    match /collectibleCatalog/{itemId} {
+      allow read: if true;
+      allow create, update: if isDevelopmentTeam()
+        && itemId.matches('^[a-z0-9-]{1,64}$')
+        && request.resource.data.keys().hasOnly(['kind','name','description','tier','image','exclusive','updatedAt'])
+        && request.resource.data.kind in ['achievement','title','rank']
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+        && request.resource.data.description is string && request.resource.data.description.size() <= 500
+        && request.resource.data.tier in ['Común','Especial','Épico','Mítico','Legendario']
+        && (request.resource.data.kind != 'title' || request.resource.data.tier != 'Mítico')
+        && request.resource.data.image is string && request.resource.data.image.size() <= 160000
+        && (request.resource.data.image == '' || request.resource.data.image.matches('^https://.+') || request.resource.data.image.matches('^data:image/(png|jpeg|webp);base64,.+'))
+        && request.resource.data.exclusive is bool
         && request.resource.data.updatedAt == request.time;
-      allow update: if isDevelopmentTeam()
-        && resource.data.active == false
-        && request.resource.data.keys().hasOnly(['uid','active','previousRank','grantedBy','grantedAt','updatedAt'])
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.active == true
-        && request.resource.data.previousRank in ['Usuario','Estudiante','Profesor','Adulto','Padre']
-        && request.resource.data.grantedBy == request.auth.uid
-        && request.resource.data.grantedAt == request.time
+      allow delete: if isDevelopmentTeam();
+    }
+    match /userCollectibles/{userId} {
+      allow read: if true;
+      allow create, update: if isDevelopmentTeam()
+        && request.resource.data.keys().hasOnly(['achievementIds','titleIds','rankId','updatedAt'])
+        && request.resource.data.achievementIds is list && request.resource.data.achievementIds.size() <= 100
+        && request.resource.data.titleIds is list && request.resource.data.titleIds.size() <= 100
+        && request.resource.data.rankId is string && request.resource.data.rankId.size() <= 64
         && request.resource.data.updatedAt == request.time;
-      allow update: if isDevelopmentTeam()
-        && resource.data.active == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','revokedBy'])
-        && request.resource.data.active == false
-        && request.resource.data.revokedBy == request.auth.uid
+      allow delete: if isDevelopmentTeam() || (signedIn() && request.auth.uid == userId);
+    }
+    match /verifiedLinks/{linkId} {
+      allow read: if true;
+      allow create, update: if isDevelopmentTeam()
+        && request.resource.data.keys().hasOnly(['url','updatedAt'])
+        && request.resource.data.url is string && request.resource.data.url.size() <= 2048
+        && request.resource.data.url.matches('^https://.+')
         && request.resource.data.updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if isDevelopmentTeam();
     }
     match /sitePages/{pageId} {
       allow read: if true;
@@ -369,7 +352,7 @@ service cloud.firestore {
       allow create: if isDevelopmentTeam()
         && request.resource.data.keys().hasOnly(['actorUid','action','targetUid','pageId','contentId','mode','createdAt'])
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.action in ['publish_page','reset_page','grant_gob','revoke_gob','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
+        && request.resource.data.action in ['publish_page','reset_page','set_collectibles','manage_catalog','verify_link','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
         && (!('targetUid' in request.resource.data) || request.resource.data.targetUid is string)
         && (!('pageId' in request.resource.data) || request.resource.data.pageId is string)
         && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','update-1-29-11','update-1-30a','news-project-pea'])

@@ -4,7 +4,7 @@ import {doc,getDoc,getDocs,setDoc,deleteDoc,serverTimestamp,onSnapshot,collectio
 
 const $=id=>document.getElementById(id);
 const uid=new URLSearchParams(location.search).get('uid')||'';
-const badgeNames={featured:'Destacado',hunter:'Cazador de errores',detective:'Detective',helper:'Ayudante',developer:'Desarrollador',gob:'GOB',administrator:'Administrador'};
+const badgeNames={featured:'Destacado',hunter:'Cazador de errores',detective:'Detective',helper:'Ayudante',developer:'Desarrollador',administrator:'Administrador'};
 let targetProfile=null,viewer=null,followRef=null;
 let resolveAuthReady;
 const authReady=new Promise(resolve=>{resolveAuthReady=resolve});
@@ -14,7 +14,6 @@ function showError(message){$('public-profile-loading').textContent=message}
 function renderBadges(profile){
   const badges=new Set(Array.isArray(profile.badges)?profile.badges:[]);
   if(profile.developerBadge===true)badges.add('developer');
-  if(profile.rank==='GOB')badges.add('gob');
   if(!badges.size){$('public-badges').textContent='';$('public-unlocked-badges').textContent='Sin insignias registradas.';return}
   const names=[...badges].map(key=>badgeNames[key]).filter(Boolean);
   $('public-unlocked-badges').textContent=names.join(' · ')||'Sin insignias registradas.';
@@ -34,7 +33,7 @@ async function loadProfile(){
     $('public-avatar-initial').textContent=(targetProfile.visibleName||'U').slice(0,1).toLocaleUpperCase('es');
     $('public-address-as').textContent=({hombre:'Hombre',mujer:'Mujer',otro:'Otro'})[targetProfile.addressAs]||'No especificado';
     $('public-bio').textContent=targetProfile.bio||'Sin biografía.';
-    $('public-rank').textContent=targetProfile.rank==='Equipo de Desarrollo'?'Desarrollador':(targetProfile.rank||'Usuario');
+    $('public-rank').textContent=targetProfile.rank==='Equipo de Desarrollo'?'Desarrollador':(targetProfile.rank==='GOB'?'Usuario':targetProfile.rank||'Usuario');
     $('public-followers-count').textContent=targetProfile.followersCount||0;
     $('public-following-count').textContent=targetProfile.followingCount||0;
     renderBadges(targetProfile);

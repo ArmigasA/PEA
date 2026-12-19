@@ -5,6 +5,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, ser
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 
 const DEV_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
+const STANDARD_RANKS = ['Usuario','Estudiante','Profesor','Adulto'];
 const functions = getFunctions();
 const $ = id => document.getElementById(id);
 const panels = [...document.querySelectorAll('[data-system-panel]')];
@@ -201,12 +202,12 @@ function directoryRow(item) {
 async function showUser(uid) {
   if (!authorized) return;
   try {
-    const [account, profile, role, deletion] = await Promise.all([getDoc(doc(db, 'users', uid)), getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'adminRoles', uid)), getDoc(doc(db, 'accountDeletionRequests', uid))]);
+    const [account, profile, deletion] = await Promise.all([getDoc(doc(db, 'users', uid)), getDoc(doc(db, 'publicProfiles', uid)), getDoc(doc(db, 'accountDeletionRequests', uid))]);
     if (!account.exists() && !profile.exists()) throw new Error('No se encontró el registro de esa cuenta.');
-    const data = { ...(account.exists() ? account.data() : {}), ...(profile.exists() ? profile.data() : {}), activeGob: role.exists() && role.data().active === true, deletion: deletion.exists() && deletion.data().status === 'pending' ? deletion.data() : null };
+    const data = { ...(account.exists() ? account.data() : {}), ...(profile.exists() ? profile.data() : {}), deletion: deletion.exists() && deletion.data().status === 'pending' ? deletion.data() : null };
     selectedUser = { uid, ...data };
     $('target-name').textContent = data.visibleName || 'Sin nombre visible';
-    $('target-rank').textContent = data.rank || 'Usuario';
+    $('target-rank').textContent = data.rank === 'GOB' ? 'Usuario' : data.rank || 'Usuario';
     $('target-bio').textContent = data.bio || 'Sin biografía.';
     $('target-uid-display').textContent = uid;
     $('view-user-profile').dataset.uid = uid;
@@ -296,8 +297,8 @@ $('user-more-options').addEventListener('change', async event => {
   } else if (choice === 'rank') {
     const label = document.createElement('label'); label.textContent = 'Nuevo rango ';
     const select = document.createElement('select'); select.id = 'target-rank-select';
-    ['Usuario', 'Estudiante', 'Profesor', 'Adulto', 'GOB'].forEach(rank => select.add(new Option(rank, rank)));
-    select.value = selectedUser.rank === 'Equipo de Desarrollo' ? 'Usuario' : selectedUser.rank;
+    STANDARD_RANKS.forEach(rank => select.add(new Option(rank, rank)));
+    select.value = STANDARD_RANKS.includes(selectedUser.rank) ? selectedUser.rank : 'Usuario';
     const save = document.createElement('button'); save.type = 'button'; save.textContent = 'GUARDAR RANGO'; save.addEventListener('click', setUserRank);
     label.append(select); panel.append(label, save);
     if (selectedUser.rank === 'Equipo de Desarrollo') { save.disabled = true; panel.append(Object.assign(document.createElement('p'), { textContent: 'El rango del Equipo de Desarrollo está protegido y no puede asignarse ni modificarse aquí.' })); }
@@ -307,24 +308,15 @@ $('user-more-options').addEventListener('change', async event => {
 async function setUserRank() {
   const uid = selectedUser?.uid, rank = $('target-rank-select')?.value;
   if (!uid || !rank || uid === DEV_UID || selectedUser.rank === 'Equipo de Desarrollo') return announce('user-status', 'No se puede cambiar el rango de esta cuenta.', true);
-  const profileRef = doc(db, 'publicProfiles', uid), roleRef = doc(db, 'adminRoles', uid), auditRef = doc(collection(db, 'systemAudit'));
+  const profileRef = doc(db, 'publicProfiles', uid), auditRef = doc(collection(db, 'systemAudit'));
   try {
-    const [profile, role] = await Promise.all([getDoc(profileRef), getDoc(roleRef)]);
+    const profile = await getDoc(profileRef);
     if (!profile.exists()) throw new Error('No existe el perfil.');
     const batch = writeBatch(db), currentRank = profile.data().rank || 'Usuario';
-    if (rank === 'GOB') {
-      if (currentRank === 'GOB' && role.exists() && role.data().active) throw new Error('La cuenta ya tiene este rango.');
-      batch.set(roleRef, { uid, active: true, previousRank: currentRank, grantedBy: actor.uid, grantedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      batch.update(profileRef, { rank: 'GOB', developerBadge: false, updatedAt: serverTimestamp() });
-      batch.set(auditRef, makeAudit('grant_gob', { targetUid: uid }));
-    } else {
+    {
       if (!STANDARD_RANKS.includes(rank)) throw new Error('Rango no permitido.');
-      if (currentRank === 'GOB') {
-        if (!role.exists() || !role.data().active) throw new Error('No se encontró la asignación GOB activa.');
-        batch.update(roleRef, { active: false, revokedBy: actor.uid, updatedAt: serverTimestamp() });
-      }
-      batch.update(profileRef, { rank, developerBadge: false, updatedAt: serverTimestamp() });
-      batch.set(auditRef, makeAudit(currentRank === 'GOB' ? 'revoke_gob' : 'set_rank', { targetUid: uid }));
+      batch.update(profileRef, { rank, developerBadge: false, ...(currentRank==='GOB'?{badges:[]}:{}), updatedAt: serverTimestamp() });
+      batch.set(auditRef, makeAudit('set_rank', { targetUid: uid }));
     }
     await batch.commit(); await showUser(uid); announce('user-status', `Rango actualizado: ${rank}. El cambio quedó en el registro de actividad.`);
   } catch (error) { announce('user-status', `No se pudo actualizar el rango (${error.code || error.message || 'error'}).`, true); }

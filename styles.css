@@ -314,3 +314,51 @@ html{font-size:calc(16px * var(--pea-font-scale,1))}
 }
 .footer-educarm-logo{filter:brightness(1.45) drop-shadow(0 1px 2px rgba(255,255,255,.16))}
 .effects-extras-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,.8fr);align-items:stretch;gap:16px;margin:18px 0}.effects-extras-grid>.profile-info{margin:0}.effects-extras-grid .font-size-card{display:flex;flex-direction:column;justify-content:center}@media(max-width:760px){.effects-extras-grid{grid-template-columns:1fr}}
+/* Coleccionables, verificación de enlaces y herramientas editoriales */
+.inventory-section{margin:2rem 0}
+.inventory-section-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.inventory-progress{display:flex;flex-direction:column;gap:.3rem;min-width:min(240px,100%)}
+.inventory-progress progress{width:100%;accent-color:#159c98}
+.inventory-grid,.inventory-info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:1rem}
+.inventory-card,.inventory-info-grid article,.system-tool-panel,.editor-card,.educational-article,.learning-activity{border:1px solid var(--border,#87939c55);border-radius:14px;padding:1.15rem;background:var(--card-bg,transparent)}
+.inventory-card{display:flex;align-items:center;gap:1rem;opacity:.78}
+.inventory-card.is-unlocked{opacity:1;border-color:#159c98}
+.inventory-art img{width:70px;height:70px;object-fit:contain}
+.inventory-copy h2{font-size:1.15rem;margin:.4rem 0}
+.inventory-unlock,.inventory-copy small{font-size:.75rem;font-weight:700}
+.system-tool-panel{margin:1rem 0;display:grid;gap:.8rem}
+.system-tool-panel h3,.system-tool-panel p{margin:0}
+.system-tool-field{display:grid;gap:.35rem;font-weight:600}
+.system-tool-field input,.system-tool-field select,.system-tool-field textarea{width:100%;box-sizing:border-box;padding:.65rem;border:1px solid #87939c77;border-radius:8px;background:transparent;color:inherit;font:inherit}
+.system-tool-field[hidden]{display:none}
+.system-tool-check,.system-tool-row{display:flex;align-items:center;gap:.6rem;padding:.35rem}
+.system-tool-row{justify-content:space-between;overflow-wrap:anywhere;flex-wrap:wrap}
+.editor-card-outline{border:2px solid #219cb0}
+.editor-card-filled{background:#18314b;color:#fff}
+.editor-card-accent{border-left:6px solid #ef9347}
+.editor-card-feature{background:linear-gradient(120deg,#25366b,#156c79);color:white}
+.editor-link{display:inline-block;padding:.65rem 1rem;border-radius:9px;text-decoration:none;font-weight:700}
+.editor-link-primary{background:#147d98;color:white}
+.editor-link-secondary{background:#7158a5;color:white}
+.editor-link-outline{border:2px solid currentColor}
+.learning-activity summary{cursor:pointer;font-weight:700}
+a.svl-safe:not(.button),a.svl-suspicious:not(.button),a.svl-verified:not(.button){text-decoration-line:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+a.svl-safe{text-decoration-color:#269751!important}
+a.svl-suspicious{text-decoration-color:#e28a22!important}
+a.svl-verified{text-decoration-color:#31bfe3!important}
+.svl-legend{display:flex;flex-wrap:wrap;gap:.65rem 1rem;font-size:.9rem}
+.svl-legend span::before{content:'●';margin-right:.4rem}
+.svl-legend .safe::before{color:#269751}
+.svl-legend .suspicious::before{color:#e28a22}
+.svl-legend .verified::before{color:#31bfe3}
+.site-mode-card p{white-space:pre-line}
+.inventory-part{margin:2rem 0}
+.inventory-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.inventory-heading>div{display:grid;gap:.25rem;min-width:min(220px,100%)}
+.inventory-heading progress{width:100%;accent-color:#159c98}
+.profile-collection-summary{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
+.profile-collection-summary .public-badge-chip{display:inline-flex;align-items:center;gap:.4rem}
+.profile-collection-summary img{width:24px;height:24px;object-fit:contain}
+a.button.svl-safe{border-bottom:3px solid #269751}
+a.button.svl-suspicious{border-bottom:3px solid #e28a22}
+a.button.svl-verified{border-bottom:3px solid #31bfe3}

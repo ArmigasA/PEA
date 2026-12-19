@@ -16,10 +16,6 @@ if(trigger&&dropdown){
   });
   document.getElementById('header-signout')?.addEventListener('click',async()=>{await signOut(auth);location.href=new URL('login/',document.baseURI).href});
 }
-document.addEventListener('click',event=>{
-  const link=event.target.closest('a[href]');const prefs=JSON.parse(localStorage.getItem('pea-site-settings')||'{}');
-  if(link&&prefs.linkCheck){try{const url=new URL(link.href,location.href);if(url.origin!==location.origin&&!confirm('Este enlace te llevará fuera del Portal Educativo Armiguense. ¿Deseas continuar?'))event.preventDefault()}catch{}}
-},{capture:true});
 
 onAuthStateChanged(auth,async user=>{
   if(user?.isAnonymous){
@@ -50,6 +46,7 @@ onAuthStateChanged(auth,async user=>{
   document.documentElement.dataset.authReady='true';document.dispatchEvent(new CustomEvent('pea-auth-state',{detail:{user}}));
 });
 function applySettings(settings){
+  document.documentElement.style.setProperty('--pea-font-scale',String(Math.max(85,Math.min(130,Number(settings.fontScale)||100))/100));
   document.body.classList.remove('ancient','console','christmas','infantil','kawaii','epilepsy-safe');
   if(settings.visualMode&&settings.visualMode!=='standard')document.body.classList.add(settings.visualMode);
   document.body.classList.toggle('epilepsy-safe',settings.epilepsy===true);
