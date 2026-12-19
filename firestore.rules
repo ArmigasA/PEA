@@ -2,7 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isDeveloper(uid) {
-      return uid == 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
+      return uid == 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3'
+        || (exists(/databases/$(database)/documents/adminRoles/$(uid))
+          && get(/databases/$(database)/documents/adminRoles/$(uid)).data.role == 'developer'
+          && get(/databases/$(database)/documents/adminRoles/$(uid)).data.active == true);
     }
     function isDevelopmentTeam() {
       // Administrative authorization is based on a trusted UID, never a public profile field.
@@ -12,6 +15,20 @@ service cloud.firestore {
       return name.matches('(?i)^(admin|ad|desarrollador)$');
     }
     function signedIn() { return request.auth != null; }
+    function validPageId(id) {
+      return id.matches('^(index|actualizacion|biologia|creditos|educar|historia|info|lenguaje|matematicas|noticia-pea|noticias|pea|politica|privacidad|recursos|tecnologia|terminos|custom-[a-z0-9-]{1,48})$');
+    }
+    function validBotSource(id) {
+      return id is string && (validPageId(id) || id in ['login','perfil','configuracion','funciones','inventario']);
+    }
+    function validBotSources(s) {
+      return s is list && s.size() >= 1 && s.size() <= 5
+        && validBotSource(s[0])
+        && (s.size() < 2 || validBotSource(s[1]))
+        && (s.size() < 3 || validBotSource(s[2]))
+        && (s.size() < 4 || validBotSource(s[3]))
+        && (s.size() < 5 || validBotSource(s[4]));
+    }
     function siteMode() {
       return exists(/databases/$(database)/documents/siteStatus/global)
         ? get(/databases/$(database)/documents/siteStatus/global).data.mode
@@ -134,6 +151,20 @@ service cloud.firestore {
         && (!isReservedDeveloperName(request.resource.data.visibleName)
           || (isDeveloper(request.auth.uid) && request.resource.data.rank == 'Equipo de Desarrollo'));
       allow delete: if request.auth != null && request.auth.uid == userId;
+      allow update: if isDevelopmentTeam()
+        && userId != 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3'
+        && userId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rank','developerBadge','badges','updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.role == 'developer'
+        && ((getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.active == true
+              && request.resource.data.rank == 'Equipo de Desarrollo'
+              && request.resource.data.developerBadge == true
+              && request.resource.data.badges == ['developer'])
+          || (getAfter(/databases/$(database)/documents/adminRoles/$(userId)).data.active == false
+              && request.resource.data.rank in ['Usuario','Estudiante','Profesor','Adulto']
+              && request.resource.data.developerBadge == false
+              && request.resource.data.badges.size() == 0));
       allow update: if signedIn()
         && isDevelopmentTeam()
         && request.auth.uid != userId
@@ -282,8 +313,17 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /adminRoles/{targetUid} {
-      allow get, list: if isDevelopmentTeam();
-      allow write: if false;
+      allow get: if signedIn() && (request.auth.uid == targetUid || isDevelopmentTeam());
+      allow list: if isDevelopmentTeam();
+      allow create, update: if isDevelopmentTeam()
+        && targetUid != 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3'
+        && targetUid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['role','active','updatedBy','updatedAt'])
+        && request.resource.data.role == 'developer'
+        && request.resource.data.active is bool
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
     match /collectibleCatalog/{itemId} {
       allow read: if true;
@@ -306,6 +346,7 @@ service cloud.firestore {
       allow create, update: if isDevelopmentTeam()
         && request.resource.data.keys().hasOnly(['achievementIds','titleIds','rankId','updatedAt'])
         && request.resource.data.achievementIds is list && request.resource.data.achievementIds.size() <= 100
+        && (!request.resource.data.achievementIds.hasAny(['administrator']) || userId == 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3')
         && request.resource.data.titleIds is list && request.resource.data.titleIds.size() <= 100
         && request.resource.data.rankId is string && request.resource.data.rankId.size() <= 64
         && request.resource.data.updatedAt == request.time;
@@ -323,7 +364,7 @@ service cloud.firestore {
     match /sitePages/{pageId} {
       allow read: if true;
       allow create, update: if isDevelopmentTeam()
-        && pageId.matches('^(index|actualizacion|biologia|creditos|educar|historia|info|lenguaje|matematicas|noticia-pea|noticias|pea|politica|privacidad|recursos|tecnologia|terminos)$')
+        && validPageId(pageId)
         && request.resource.data.keys().hasOnly(['mainHtml','customCss','updatedBy','updatedAt'])
         && request.resource.data.mainHtml is string
         && request.resource.data.mainHtml.size() <= 650000
@@ -333,11 +374,19 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow delete: if isDevelopmentTeam();
     }
+    match /customPages/{pageId} {
+      allow read: if true;
+      allow create: if isDevelopmentTeam() && pageId.matches('^custom-[a-z0-9-]{1,48}$')
+        && request.resource.data.keys().hasOnly(['title','createdBy','createdAt'])
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 80
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
     match /sitePageRevisions/{pageId}/versions/{versionId} {
       allow get, list: if isDevelopmentTeam()
-        && pageId.matches('^(index|actualizacion|biologia|creditos|educar|historia|info|lenguaje|matematicas|noticia-pea|noticias|pea|politica|privacidad|recursos|tecnologia|terminos)$');
+        && validPageId(pageId);
       allow create: if isDevelopmentTeam()
-        && pageId.matches('^(index|actualizacion|biologia|creditos|educar|historia|info|lenguaje|matematicas|noticia-pea|noticias|pea|politica|privacidad|recursos|tecnologia|terminos)$')
+        && validPageId(pageId)
         && request.resource.data.keys().hasOnly(['mainHtml','customCss','snapshotBy','snapshotAt'])
         && request.resource.data.mainHtml is string
         && request.resource.data.mainHtml.size() <= 650000
@@ -352,7 +401,7 @@ service cloud.firestore {
       allow create: if isDevelopmentTeam()
         && request.resource.data.keys().hasOnly(['actorUid','action','targetUid','pageId','contentId','mode','createdAt'])
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.action in ['publish_page','reset_page','set_collectibles','manage_catalog','verify_link','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
+        && request.resource.data.action in ['publish_page','reset_page','set_collectibles','manage_catalog','manage_bot','verify_link','set_rank','read_votes','security_review','schedule_account_deletion','cancel_account_deletion','delete_account','create_notification','update_notification','mode_change']
         && (!('targetUid' in request.resource.data) || request.resource.data.targetUid is string)
         && (!('pageId' in request.resource.data) || request.resource.data.pageId is string)
         && (!('contentId' in request.resource.data) || request.resource.data.contentId in ['update-1-27-11','update-1-28-11','update-1-29-11','update-1-30a','news-project-pea'])
@@ -400,6 +449,30 @@ service cloud.firestore {
         && request.resource.data.changedBy == request.auth.uid
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+    }
+    match /botKnowledge/{entryId} {
+      allow read: if true;
+      allow create, update: if isDevelopmentTeam()
+        && entryId.matches('^[a-zA-Z0-9-]{1,80}$')
+        && request.resource.data.keys().hasOnly(['question','answer','keywords','sources','published','updatedBy','updatedAt'])
+        && request.resource.data.question is string && request.resource.data.question.size() >= 1 && request.resource.data.question.size() <= 180
+        && request.resource.data.answer is string && request.resource.data.answer.size() >= 1 && request.resource.data.answer.size() <= 3000
+        && request.resource.data.keywords is list && request.resource.data.keywords.size() <= 16
+        && validBotSources(request.resource.data.sources)
+        && request.resource.data.published is bool
+        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time;
+      allow delete: if isDevelopmentTeam();
+    }
+    match /botSuggestions/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || isDevelopmentTeam());
+      allow list: if isDevelopmentTeam();
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.resource.data.keys().hasOnly(['question','createdAt'])
+        && request.resource.data.question is string && request.resource.data.question.size() >= 1 && request.resource.data.question.size() <= 300
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isDevelopmentTeam() || (signedIn() && request.auth.uid == userId);
     }
     match /accountDeletionRequests/{userId} {
       allow get, list: if isDevelopmentTeam();

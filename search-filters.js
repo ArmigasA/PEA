@@ -48,7 +48,22 @@
       const main = documentPage.querySelector('main');
       return { title, url, tags, text: (main?.innerText || main?.textContent || '').replace(/\s+/g, ' ').trim() };
     } catch { return null; }
-  })).then(items => { corpus = items.filter(Boolean); ready = true; });
+  })).then(async items => {
+    corpus = items.filter(Boolean);
+    try {
+      const [{db},{collection,getDocs,doc,getDoc}]=await Promise.all([
+        import('./firebase-config.js'),import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js')
+      ]);
+      const pages=await getDocs(collection(db,'customPages'));
+      const extra=await Promise.all(pages.docs.map(async page=>{
+        const content=await getDoc(doc(db,'sitePages',page.id));
+        const html=content.exists()?content.data().mainHtml:'';
+        return {title:page.data().title,url:'pagina/?id='+encodeURIComponent(page.id),tags:[],text:new DOMParser().parseFromString(html,'text/html').body.textContent||''};
+      }));
+      corpus.push(...extra);
+    } catch {}
+    ready = true;
+  });
 
   function updateTopics() {
     const topics = categories[categorySelect.value] || [];

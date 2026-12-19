@@ -53,8 +53,10 @@ exports.cleanupDeletedProfileFollows = onDocumentWritten('publicProfiles/{uid}',
   }
 });
 
-function requireDeveloper(request) {
-  if (!request.auth || request.auth.uid !== DEVELOPER_UID || request.auth.token.firebase?.sign_in_provider === 'anonymous') {
+async function requireDeveloper(request) {
+  const uid=request.auth?.uid;
+  const role=uid&&uid!==DEVELOPER_UID ? await db.doc('adminRoles/'+uid).get() : null;
+  if (!uid || request.auth.token.firebase?.sign_in_provider === 'anonymous' || (uid!==DEVELOPER_UID && (role?.data()?.role!=='developer' || role?.data()?.active!==true))) {
     throw new HttpsError('permission-denied', 'Acceso reservado al Equipo de Desarrollo.');
   }
 }
@@ -87,7 +89,7 @@ exports.syncAdminUserEmail = onDocumentWritten('users/{uid}', async event => {
 });
 
 exports.backfillAdminUserDirectory = onCall(async request => {
-  requireDeveloper(request);
+  await requireDeveloper(request);
   let pageToken;
   let processed = 0;
   do {
@@ -123,10 +125,12 @@ async function syncDirectoryForUid(uid, profile, account) {
   }, { merge: true });
 }
 exports.scheduleAccountDeletion = onCall(async request => {
-  requireDeveloper(request);
+  await requireDeveloper(request);
   requireRecentAuthentication(request);
   const targetUid = String(request.data?.targetUid || '');
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(targetUid) || targetUid === DEVELOPER_UID) throw new HttpsError('invalid-argument', 'La cuenta indicada no puede eliminarse.');
+  const targetRole=await db.doc('adminRoles/'+targetUid).get();
+  if(targetRole.data()?.role==='developer' && targetRole.data()?.active===true)throw new HttpsError('failed-precondition','Revoca primero el acceso de desarrollo.');
   await auth.getUser(targetUid);
   const ref = db.doc(`accountDeletionRequests/${targetUid}`);
   const executeAt = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
@@ -140,7 +144,7 @@ exports.scheduleAccountDeletion = onCall(async request => {
 });
 
 exports.cancelAccountDeletion = onCall(async request => {
-  requireDeveloper(request);
+  await requireDeveloper(request);
   const targetUid = String(request.data?.targetUid || '');
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(targetUid) || targetUid === DEVELOPER_UID) throw new HttpsError('invalid-argument', 'La cuenta indicada no es válida.');
   const ref = db.doc(`accountDeletionRequests/${targetUid}`);
@@ -181,6 +185,8 @@ exports.processAccountDeletions = onSchedule('every 1 minutes', async () => {
         await db.recursiveDelete(db.doc(`votes/${contentId}/ballots/${uid}`));
       }
       await Promise.all([
+        db.doc(`botSuggestions/${uid}`).delete().catch(() => {}),
+        db.doc(`userCollectibles/${uid}`).delete().catch(() => {}),
         db.recursiveDelete(db.doc(`users/${uid}`)),
         db.recursiveDelete(db.doc(`publicProfiles/${uid}`)),
         db.doc(`adminRoles/${uid}`).delete().catch(() => {}),

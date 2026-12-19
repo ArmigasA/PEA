@@ -1,15 +1,18 @@
+import {isAuthorizedDeveloper} from './developer-access.js';
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { doc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
-const DEVELOPER_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
 let uid = null;
+let developer = false;
+let authChecked = false;
 let activeMode = 'normal';
 let overlay = null;
 let signOutInProgress = false;
 
 function applyGlobalMode() {
-  const restricted = activeMode !== 'normal' && uid !== DEVELOPER_UID;
+  if(!authChecked)return;
+  const restricted = activeMode !== 'normal' && !developer;
   if (!restricted) {
     overlay?.remove(); overlay = null;
     document.querySelectorAll('[data-site-mode-inert]').forEach(element => { element.inert = false; element.removeAttribute('data-site-mode-inert'); });
@@ -33,13 +36,18 @@ function applyGlobalMode() {
     const [heading,description]=copy[1].split('\n');subtitle.textContent=heading;message.textContent=description;
   }else{subtitle.textContent='';message.textContent=copy[1]}
   [...document.body.children].filter(element => element !== overlay && element.tagName !== 'SCRIPT').forEach(element => { element.inert = true; element.dataset.siteModeInert = 'true'; });
-  if (activeMode === 'lockdown' && uid && uid !== DEVELOPER_UID && !signOutInProgress) {
+  if (activeMode === 'lockdown' && uid && !developer && !signOutInProgress) {
     signOutInProgress = true;
     signOut(auth).catch(() => {}).finally(() => { signOutInProgress = false; });
   }
 }
 
-onAuthStateChanged(auth, user => { uid = user && !user.isAnonymous ? user.uid : null; applyGlobalMode(); });
+onAuthStateChanged(auth, async user => {
+  authChecked=false;uid=user&&!user.isAnonymous?user.uid:null;
+  const checkedUid=uid,authorized=await isAuthorizedDeveloper(checkedUid);
+  if(uid!==checkedUid)return;
+  developer=authorized;authChecked=true;applyGlobalMode();
+});
 onSnapshot(doc(db, 'siteStatus', 'global'), snapshot => {
   activeMode = snapshot.exists() ? snapshot.data().mode || 'normal' : 'normal';
   applyGlobalMode();

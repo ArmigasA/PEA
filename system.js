@@ -3,6 +3,7 @@ import { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential } f
 import { getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
+import {isAuthorizedDeveloper,OWNER_UID} from './developer-access.js';
 
 const DEV_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
 const STANDARD_RANKS = ['Usuario','Estudiante','Profesor','Adulto'];
@@ -31,7 +32,7 @@ function announce(id, message, error = false) {
 
 function showPanel(name) {
   panels.forEach(button => button.setAttribute('aria-selected', String(button.dataset.systemPanel === name)));
-  ['votes', 'users', 'editor', 'notifications', 'audit', 'security', 'reports'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
+  ['users', 'reports', 'votes', 'notifications', 'editor', 'security', 'bot'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
 }
 
 function lock(message) {
@@ -55,7 +56,7 @@ onAuthStateChanged(auth, async current => {
   try {
     const profile = await getDoc(doc(db, 'publicProfiles', current.uid));
     const data = profile.data();
-    if (current.uid !== DEV_UID || !profile.exists() || data.rank !== 'Equipo de Desarrollo' || data.developerBadge !== true) {
+    if (!(await isAuthorizedDeveloper(current.uid)) || !profile.exists() || data.rank !== 'Equipo de Desarrollo' || data.developerBadge !== true) {
       lock('Esta cuenta no está autorizada para utilizar SYSTEM.');
       return;
     }
@@ -118,7 +119,7 @@ $('run-security-check').addEventListener('click', async () => {
   const lines = [
     `Autenticación Firebase: activa (${actor.providerData.map(item => item.providerId).join(', ') || 'proveedor no identificado'}).`,
     `Correo de la cuenta: ${actor.emailVerified ? 'verificado' : 'sin verificar o no aplicable'}.`,
-    `UID permitido por SYSTEM: ${actor.uid === DEV_UID ? 'sí' : 'no'}.`,
+    `Cuenta autorizada para SYSTEM: ${authorized ? 'sí' : 'no'}.`,
     `App Check configurado en este cliente: ${appCheck ? 'sí' : 'no; falta la clave pública de reCAPTCHA Enterprise en firebase-config.js'}.`
   ];
   if (appCheck) {
@@ -169,7 +170,10 @@ $('load-votes').addEventListener('click', async () => {
       const count = document.createElement('strong'); count.textContent = tally[key];
       const name = document.createElement('span'); name.textContent = label;
       const progress = document.createElement('progress'); progress.max = Math.max(snap.size, 1); progress.value = tally[key]; progress.setAttribute('aria-label', `${label}: ${tally[key]} votos`);
-      card.append(count, name, progress); cards.append(card);
+      const percent=snap.size?Math.round(tally[key]*100/snap.size):0;
+      const header=document.createElement('div');header.className='vote-meter-heading';header.append(name,count);
+      const caption=document.createElement('small');caption.textContent=percent+' % del total';
+      card.dataset.choice=key;card.append(header,progress,caption);cards.append(card);
     });
     const total = document.createElement('p'); total.textContent = `Total de votos vigentes: ${snap.size}. Los votos se muestran agregados, sin correos ni nombres.`;
     cards.append(total); box.append(cards);
@@ -410,12 +414,14 @@ function unscopeCss(css, pageId) {
 function saveDraft() {
   if (!authorized || !currentPage) return;
   clearTimeout(draftTimer);
+  const page=currentPage,html=editorHtml(),css=$('css-editor').value;
   $('draft-status').textContent = 'Guardando borrador local…';
   draftTimer = setTimeout(() => {
-    localStorage.setItem(draftKey(currentPage), JSON.stringify({ html: editorHtml(), css: $('css-editor').value, savedAt: new Date().toISOString() }));
+    localStorage.setItem(draftKey(page), JSON.stringify({ html, css, savedAt: new Date().toISOString() }));
     $('draft-status').textContent = 'Borrador guardado en este navegador.';
   }, 450);
 }
+document.addEventListener('pea-discard-draft',()=>clearTimeout(draftTimer));
 
 editor.addEventListener('input', saveDraft);
 $('code-editor').addEventListener('input', saveDraft);
@@ -451,11 +457,11 @@ $('load-page').addEventListener('click', async () => {
   const pageId = $('page-select').value; currentPage = pageId;
   announce('editor-status', 'Cargando contenido publicado e historial…');
   try {
-    const [published, source] = await Promise.all([getDoc(doc(db, 'sitePages', pageId)), fetch(`${pageId}.html`, { cache: 'no-store' })]);
+    const [published, source] = await Promise.all([getDoc(doc(db, 'sitePages', pageId)), pageId.startsWith('custom-') ? Promise.resolve(null) : fetch(`${pageId}.html`, { cache: 'no-store' })]);
     let html;
     if (published.exists()) {
       const content = published.data(); html = content.mainHtml || ''; $('css-editor').value = unscopeCss(content.customCss || '', pageId); $('published-state').textContent = `PUBLICADO · ${content.updatedAt?.toDate?.().toLocaleString('es-AR') || 'fecha no disponible'}`;
-    } else if (source.ok) {
+    } else if (source?.ok) {
       const parsed = new DOMParser().parseFromString(await source.text(), 'text/html');
       html = parsed.querySelector('main')?.innerHTML || parsed.body.innerHTML; $('css-editor').value = ''; $('published-state').textContent = 'HTML ORIGINAL';
     } else throw new Error('No se pudo leer el HTML. Usa IMPORTAR HTML como alternativa.');
@@ -534,15 +540,6 @@ async function savePage(reset = false) {
       batch.set(revision, { mainHtml: current.mainHtml || '', customCss: current.customCss || '', snapshotBy: actor.uid, snapshotAt: serverTimestamp() });
     }
     batch.set(doc(collection(db, 'systemAudit')), makeAudit(reset ? 'reset_page' : 'publish_page', { pageId: currentPage }));
-    if (['terminos', 'privacidad', 'actualizacion'].includes(currentPage)) {
-      const notices = {
-        terminos: ['Términos y Condiciones actualizados', 'Se publicó una nueva versión de los Términos y Condiciones del portal.', 'terminos/', 'Leer Términos y Condiciones'],
-        privacidad: ['Políticas de Privacidad actualizadas', 'Se publicó una nueva versión de las Políticas de Privacidad del portal.', 'privacidad/', 'Leer Políticas de Privacidad'],
-        actualizacion: ['Nueva publicación en U. Actualización', 'Se publicó o revisó una actualización del Portal Educativo Armiguense.', 'actualizacion/', 'Ver actualizaciones']
-      };
-      const [title, body, targetPath, linkLabel] = notices[currentPage];
-      batch.set(doc(collection(db, 'siteNotifications')), { title, body, pageId: currentPage, targetPath, linkLabel, createdAt: serverTimestamp() });
-    }
     if (reset) batch.delete(ref);
     else batch.set(ref, { mainHtml: html, customCss: css, updatedBy: actor.uid, updatedAt: serverTimestamp() });
     await batch.commit();
