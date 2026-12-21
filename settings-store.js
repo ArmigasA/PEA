@@ -2,7 +2,7 @@ import { doc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs
 import { db } from './firebase-config.js';
 
 const enums = { theme:['light','dark','system'], font:['sans','serif','dyslexic'], visualMode:['standard','ancient','console','christmas','infantil','kawaii'], language:['es','en','pt'], addressAs:['','hombre','mujer','otro'] };
-const booleans = ['notifications','linkCheck','colorblind','vision','epilepsy','animations','browserPush'];
+const booleans = ['notifications','linkCheck','colorblind','vision','epilepsy','animations','browserPush','experimental'];
 const pendingWrites = new Map();
 export function cleanSettings(source = {}) {
   const result = {};
