@@ -16,10 +16,16 @@ messaging.onBackgroundMessage(payload=>{
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  const target=new URL(event.notification.data?.url||'actualizacion/',self.registration.scope).href;
+  const scope=new URL(self.registration.scope);
+  let target=new URL('actualizacion/',scope);
+  try{
+    const candidate=new URL(event.notification.data?.url||'actualizacion/',scope);
+    if(candidate.origin===scope.origin&&candidate.pathname.startsWith(scope.pathname)
+      && ['https:','http:'].includes(candidate.protocol))target=candidate;
+  }catch{}
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>{
-    const existing=windows.find(client=>client.url.startsWith(self.registration.scope));
-    return existing?existing.navigate(target):self.clients.openWindow(target);
+    const existing=windows.find(client=>client.url.startsWith(scope.href));
+    return existing?existing.navigate(target.href):self.clients.openWindow(target.href);
   }));
 });
 

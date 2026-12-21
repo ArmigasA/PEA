@@ -1,3 +1,4 @@
+import './streak-header.js';
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';

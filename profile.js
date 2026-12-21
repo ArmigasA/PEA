@@ -14,6 +14,31 @@ const isReservedDeveloperName=value=>/^(admin|ad|desarrollador)$/i.test(value.tr
 let settings={theme:'system',font:'sans',notifications:false,linkCheck:false,colorblind:false,vision:false,epilepsy:false,visualMode:'standard',snowCount:70,rgbIntensity:45,animations:true};
 const setStatus=(message,error=false)=>{const el=$('profile-save-status');el.textContent=message;el.classList.toggle('is-error',error)};
 
+if(document.body.classList.contains('view-functions')){
+  const grid=document.querySelector('.effects-extras-grid');
+  if(grid){
+    const card=document.createElement('article');card.className='profile-info experimental-card';
+    card.innerHTML='<span class="experimental-label">BETA</span><h3>¿Que son las Funciones Experimentales?</h3><p>Las funciones Experimentales son elementos que se encuentran aun en fase de desarrollo (Testeo) y pueden fallar. Al habilitar esto, se puede acceder a contenido y funciones que los Desarrolladores están diseñando o Modificando antes de su Lanzamiento oficial.</p><button type="button" id="experimental-toggle" aria-pressed="false">HABILITAR FUNCIONES EXPERIMENTALES (BETA)</button><p id="experimental-status" role="status"></p>';
+    grid.insertAdjacentElement('afterend',card);
+    const toggle=$('experimental-toggle'),status=$('experimental-status');
+    toggle.disabled=true;
+    toggle.addEventListener('click',async()=>{
+      if(!user)return;
+      const previous=settings.experimental===true;
+      settings.experimental=!previous;toggle.disabled=true;
+      try{
+        await saveUserSettings(user.uid,settings);
+        try{localStorage.setItem('pea-settings-cache-'+user.uid,JSON.stringify(settings))}catch{}
+        toggle.setAttribute('aria-pressed',String(settings.experimental));
+        toggle.textContent=settings.experimental?'DESHABILITAR FUNCIONES EXPERIMENTALES (BETA)':'HABILITAR FUNCIONES EXPERIMENTALES (BETA)';
+        status.textContent=settings.experimental?'Funciones experimentales habilitadas.':'Funciones experimentales deshabilitadas.';
+        document.dispatchEvent(new CustomEvent('pea-experimental-updated',{detail:{enabled:settings.experimental}}));
+      }catch(error){settings.experimental=previous;status.textContent='No se pudo guardar la preferencia. Código: '+(error.code||'error')}
+      finally{toggle.disabled=false}
+    });
+  }
+}
+
 function applySettings(){
   localStorage.setItem('pea-site-settings',JSON.stringify(settings));
   localStorage.setItem('anerica-visual-mode',settings.visualMode||'standard');
@@ -37,6 +62,11 @@ function renderGifPreview(value){
   preview.removeAttribute('src');preview.hidden=true;
 }
 function fill(){
+  if($('experimental-toggle')){
+    const enabled=settings.experimental===true;
+    $('experimental-toggle').setAttribute('aria-pressed',String(enabled));
+    $('experimental-toggle').textContent=enabled?'DESHABILITAR FUNCIONES EXPERIMENTALES (BETA)':'HABILITAR FUNCIONES EXPERIMENTALES (BETA)';
+  }
   const name=profile.visibleName||user.displayName||user.email?.split('@')[0]||'Usuario';
   $('visible-name').value=profile.visibleName||'';
   $('profile-heading').textContent=name;
@@ -88,6 +118,8 @@ async function load(){
   try{profile=JSON.parse(localStorage.getItem(profileCacheKey)||'{}')}catch{profile={}}
   delete profile.publicId;
   try{settings={...settings,...JSON.parse(localStorage.getItem('pea-site-settings')||'{}'),...JSON.parse(localStorage.getItem(settingsCacheKey)||'{}')}}catch{}
+  // Experimental access belongs to the signed-in account and is confirmed remotely.
+  settings.experimental=false;
   profile.avatarURL=localStorage.getItem(`pea-avatar-${user.uid}`)||null;profile.bannerURL=localStorage.getItem(`pea-banner-${user.uid}`)||null;
   try { fill(); applySettings(); }
   catch(error) { console.error('Profile initial render failed',error); if($('profile-save-status'))setStatus('Se abrió el perfil, pero algunas opciones no pudieron cargarse. Recarga la página para reintentarlo.',true); }
@@ -108,6 +140,13 @@ async function load(){
     if(privateResult.status==='fulfilled'&&privateResult.value.exists()){
       settings={...settings,...(privateResult.value.data().settings||{})};
       try{localStorage.setItem(settingsCacheKey,JSON.stringify(settings))}catch{}
+    }
+    if(privateResult.status==='fulfilled'){
+      settings.experimental=privateResult.value.data()?.settings?.experimental===true;
+    }
+    if($('experimental-toggle')){
+      $('experimental-toggle').disabled=privateResult.status!=='fulfilled';
+      if(privateResult.status==='rejected')$('experimental-status').textContent='No se pudo cargar la preferencia. Recarga para reintentar.';
     }
     fill();applySettings();
     if(publicResult.status==='rejected'||privateResult.status==='rejected')setStatus('Perfil visible. Algunas preferencias no se pudieron sincronizar; puedes volver a intentarlo más tarde.',true);
@@ -311,7 +350,7 @@ $('download-data')?.addEventListener('click',async()=>{
   }catch(error){$('account-action-status').textContent='No se pudieron solicitar los datos. Código: '+(error.code||'error')}
   finally{button.disabled=false}
 });
-$('delete-account')?.addEventListener('click',async()=>{if(!confirm('¿Seguro que quieres eliminar tu cuenta y perfil? Esta acción no se puede deshacer.'))return;try{await reauthenticate();const [asStudent,asParent,pushTokens]=await Promise.all([getDocs(query(collection(db,'parentLinks'),where('studentUid','==',user.uid))),getDocs(query(collection(db,'parentLinks'),where('parentUid','==',user.uid))),getDocs(collection(db,'users',user.uid,'pushTokens'))]);const links=new Map([...asStudent.docs,...asParent.docs].map(item=>[item.id,item]));for(const item of links.values()){const data=item.data(),slot=doc(db,'parentLinkSlots',data.studentUid),slotSnap=await getDoc(slot),batch=writeBatch(db);batch.delete(item.ref);if(slotSnap.exists()&&slotSnap.data().linkId===item.id)batch.delete(slot);await batch.commit()}await Promise.all(pushTokens.docs.map(item=>deleteDoc(item.ref)));await deleteDoc(doc(db,'botSuggestions',user.uid));await deleteDoc(doc(db,'userCollectibles',user.uid));await deleteDoc(doc(db,'publicProfiles',user.uid,'media','images'));await deleteDoc(doc(db,'publicProfiles',user.uid));await deleteDoc(doc(db,'users',user.uid));localStorage.removeItem(`pea-avatar-${user.uid}`);localStorage.removeItem(`pea-banner-${user.uid}`);localStorage.removeItem(`pea-push-token-${user.uid}`);await deleteUser(user);location.href=new URL('./',document.baseURI).href}catch(error){$('account-action-status').textContent=`No se pudo eliminar la cuenta. Código: ${error.code||error.message}`}});
+$('delete-account')?.addEventListener('click',async()=>{if(!confirm('¿Seguro que quieres eliminar tu cuenta y perfil? Esta acción no se puede deshacer.'))return;try{await reauthenticate();const [asStudent,asParent,pushTokens]=await Promise.all([getDocs(query(collection(db,'parentLinks'),where('studentUid','==',user.uid))),getDocs(query(collection(db,'parentLinks'),where('parentUid','==',user.uid))),getDocs(collection(db,'users',user.uid,'pushTokens'))]);const links=new Map([...asStudent.docs,...asParent.docs].map(item=>[item.id,item]));for(const item of links.values()){const data=item.data(),slot=doc(db,'parentLinkSlots',data.studentUid),slotSnap=await getDoc(slot),batch=writeBatch(db);batch.delete(item.ref);if(slotSnap.exists()&&slotSnap.data().linkId===item.id)batch.delete(slot);await batch.commit()}await Promise.all(pushTokens.docs.map(item=>deleteDoc(item.ref)));await deleteDoc(doc(db,'botSuggestions',user.uid));await deleteDoc(doc(db,'userCollectibles',user.uid));await deleteDoc(doc(db,'publicProfiles',user.uid,'media','images'));await deleteDoc(doc(db,'publicProfiles',user.uid));const studyRecords=await getDocs(collection(db,'users',user.uid,'studyDays'));for(let offset=0;offset<studyRecords.docs.length;offset+=450){const batch=writeBatch(db);studyRecords.docs.slice(offset,offset+450).forEach(item=>batch.delete(item.ref));await batch.commit()}await deleteDoc(doc(db,'users',user.uid));localStorage.removeItem(`pea-avatar-${user.uid}`);localStorage.removeItem(`pea-banner-${user.uid}`);localStorage.removeItem(`pea-push-token-${user.uid}`);await deleteUser(user);location.href=new URL('./',document.baseURI).href}catch(error){$('account-action-status').textContent=`No se pudo eliminar la cuenta. Código: ${error.code||error.message}`}});
 $('profile-signout')?.addEventListener('click',async()=>{await signOut(auth);location.href=new URL('login/',document.baseURI).href});
 onAuthStateChanged(auth,authenticatedUser=>{if(!authenticatedUser||authenticatedUser.isAnonymous){location.href=new URL('login/?return=perfil/',document.baseURI).href;return}user=authenticatedUser;void isAuthorizedDeveloper(user.uid).then(ok=>{if(ok)DEVELOPER_UIDS.add(authenticatedUser.uid)});void load().catch(error=>{console.error('Profile load failed',error);if($('profile-loading'))$('profile-loading').hidden=true;if($('profile-content'))$('profile-content').hidden=false;if($('profile-save-status'))setStatus('No se pudieron sincronizar algunos datos. Puedes usar las opciones disponibles y volver a intentar más tarde.',true)})});
 

@@ -27,5 +27,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .text-button{border:0;text-decoration:underline}
 .suggest-form{padding:10px 13px;display:grid;gap:7px;border-top:1px solid #d5e3ec;background:#f5f9fc;max-height:45%;overflow:auto}
 .suggest-form p{margin:0;font-size:.84rem}.consent{display:flex;align-items:flex-start;gap:7px;font-size:.85rem}.consent input{margin-top:3px}
+.audio-button,.audio-read{border:1px solid #a9cddd;background:#edf8fc;color:#174e6a;border-radius:9px;padding:7px 9px;font-size:.82rem;font-weight:700}
+.audio-button:disabled{opacity:.55;cursor:not-allowed}
+.audio-read{display:block;margin-top:8px}
+.audio-status{margin:0;padding:0 12px;color:#476075;font-size:.78rem;background:white}
+.audio-status:empty{display:none}
 @media(max-width:480px){:host{right:10px;bottom:max(10px,env(safe-area-inset-bottom))}.panel{width:calc(100vw - 20px);height:min(580px,calc(100dvh - 85px));bottom:58px}.launch{min-height:44px}.launch img{width:36px;height:36px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}

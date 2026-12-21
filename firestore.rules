@@ -19,7 +19,7 @@ service cloud.firestore {
       return id.matches('^(index|actualizacion|biologia|creditos|educar|historia|info|lenguaje|matematicas|noticia-pea|noticias|pea|politica|privacidad|recursos|tecnologia|terminos|custom-[a-z0-9-]{1,48})$');
     }
     function validBotSource(id) {
-      return id is string && (validPageId(id) || id in ['login','perfil','configuracion','funciones','inventario']);
+      return id is string && (validPageId(id) || id in ['login','perfil','configuracion','funciones','inventario','racha','lectura']);
     }
     function validBotSources(s) {
       return s is list && s.size() >= 1 && s.size() <= 5
@@ -36,7 +36,7 @@ service cloud.firestore {
     }
     function validSettings(settings) {
       return settings is map
-        && settings.keys().hasOnly(['theme','font','fontScale','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds','addressAs'])
+        && settings.keys().hasOnly(['theme','font','fontScale','notifications','linkCheck','colorblind','vision','epilepsy','visualMode','snowCount','rgbIntensity','animations','language','browserPush','notificationReadIds','addressAs','experimental'])
         && (!('theme' in settings) || settings.theme in ['light','dark','system'])
         && (!('font' in settings) || settings.font in ['sans','serif','dyslexic'])
         && (!('fontScale' in settings) || (settings.fontScale is int && settings.fontScale >= 85 && settings.fontScale <= 130))
@@ -51,6 +51,7 @@ service cloud.firestore {
         && (!('animations' in settings) || settings.animations is bool)
         && (!('language' in settings) || settings.language in ['es','en','pt'])
         && (!('browserPush' in settings) || settings.browserPush is bool)
+        && (!('experimental' in settings) || settings.experimental is bool)
         && (!('notificationReadIds' in settings) || (settings.notificationReadIds is list && settings.notificationReadIds.size() <= 200))
         && (!('addressAs' in settings) || settings.addressAs in ['','hombre','mujer','otro']);
     }
@@ -122,6 +123,35 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['readIds','updatedAt'])
           && request.resource.data.readIds is list
           && request.resource.data.readIds.size() <= 200;
+        allow delete: if request.auth != null && request.auth.uid == userId;
+      }
+      match /studyDays/{recordId} {
+        function studyEnabled() {
+          return request.auth != null
+            && request.auth.uid == userId
+            && request.auth.token.firebase.sign_in_provider != 'anonymous'
+            && get(/databases/$(database)/documents/users/$(userId)).data.settings.experimental == true;
+        }
+        function validStudyRecord() {
+          let localTime = request.time - duration.value(3, 'h');
+          let today = localTime.year() * 10000 + localTime.month() * 100 + localTime.day();
+          let data = request.resource.data;
+          return data.keys().hasOnly(['dayKey','articleId','read','completed','updatedAt'])
+            && data.dayKey is int && data.dayKey == today
+            && data.articleId in ['primeros-pueblos','heise','reino-alkari','revolucion','lengua','matematicas','tecnologia','naturales']
+            && recordId == string(today) + '_' + data.articleId
+            && data.read is bool && data.completed is list
+            && data.completed.size() <= 3
+            && data.completed.toSet().size() == data.completed.size()
+            && data.completed.hasOnly(['q1','q2','q3'])
+            && (data.completed.size() == 0 || data.read == true)
+            && data.updatedAt == request.time;
+        }
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow create: if studyEnabled() && validStudyRecord();
+        allow update: if studyEnabled() && validStudyRecord()
+          && (!resource.data.read || request.resource.data.read)
+          && request.resource.data.completed.hasAll(resource.data.completed);
         allow delete: if request.auth != null && request.auth.uid == userId;
       }
     }
@@ -451,7 +481,10 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /botKnowledge/{entryId} {
-      allow read: if true;
+      allow get: if isDevelopmentTeam()
+        || !exists(/databases/$(database)/documents/botKnowledge/$(entryId))
+        || resource.data.published == true;
+      allow list: if isDevelopmentTeam() || resource.data.published == true;
       allow create, update: if isDevelopmentTeam()
         && entryId.matches('^[a-zA-Z0-9-]{1,80}$')
         && request.resource.data.keys().hasOnly(['question','answer','keywords','sources','published','updatedBy','updatedAt'])

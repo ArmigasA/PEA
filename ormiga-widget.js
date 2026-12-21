@@ -1,3 +1,4 @@
+import {attachDictation,addReadAloud} from './ormiga-audio.js';
 const asset=name=>new URL(name,import.meta.url).href;
 const host=document.createElement('div');host.id='ormiga-widget';document.body.append(host);
 const syncAvailability=()=>{host.hidden=!!document.querySelector('.site-mode-overlay')};
@@ -15,6 +16,9 @@ const close=make('button','×','close');close.type='button';close.setAttribute('
 const log=make('div','','log');log.setAttribute('role','log');log.setAttribute('aria-live','polite');panel.append(log);
 const form=make('form','','ask'),input=make('input');input.placeholder='Escribe tu pregunta…';input.maxLength=300;input.required=true;input.setAttribute('aria-label','Pregunta para Ormiga');
 const send=make('button','Enviar','send');send.type='submit';form.append(input,send);panel.append(form);
+const audioStatus=make('p','','audio-status');audioStatus.setAttribute('role','status');panel.append(audioStatus);
+const language=()=>{try{return localStorage.getItem('pea-language')||'es'}catch{return 'es'}};
+const stopDictation=attachDictation({form,input,status:audioStatus,getLanguage:language});
 const foot=make('div','','foot'),suggest=make('button','Sugerir una pregunta','text-button');suggest.type='button';foot.append(make('small','Respuestas basadas en el portal'),suggest);panel.append(foot);
 let index=null,loading=null,lastQuestion='',busy=false;
 function scroll(){log.scrollTop=log.scrollHeight}
@@ -36,7 +40,7 @@ async function load(){
   return loading;
 }
 function show(){panel.hidden=false;launch.setAttribute('aria-expanded','true');launch.setAttribute('aria-label','Cerrar Ormiga');input.focus();void load().catch(()=>{})}
-function hide(){panel.hidden=true;launch.setAttribute('aria-expanded','false');launch.setAttribute('aria-label','Abrir Ormiga');launch.focus()}
+function hide(){stopDictation();if('speechSynthesis'in window)speechSynthesis.cancel();panel.hidden=true;launch.setAttribute('aria-expanded','false');launch.setAttribute('aria-label','Abrir Ormiga');launch.focus()}
 launch.addEventListener('click',()=>panel.hidden?show():hide());close.addEventListener('click',hide);
 root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!panel.hidden){event.preventDefault();hide()}});
 async function ask(value){
@@ -48,6 +52,7 @@ async function ask(value){
     waiting.remove();
     if(result.answer){
       const reply=bubble(result.answer+(result.sources?.length&&result.answer.length>=690?'…':''));
+      addReadAloud(reply,result.answer,language);
       linkList(result.sources||[],reply);
     }else{
       const reply=bubble('No encontré información suficiente sobre tu pregunta. Prueba con otras palabras o consulta estas secciones.');

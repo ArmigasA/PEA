@@ -1,6 +1,6 @@
 import {publicPages,seedKnowledge,sourceFor,rankEntries,tokens,queryTokens} from './ormiga-data.js';
 import {db} from './firebase-config.js';
-import {collection,getDocs} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {collection,doc,getDoc,getDocs,query,where} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 let cached=null,pending=null,loadedAt=0;
 window.addEventListener('ormiga-knowledge-updated',()=>{cached=null;loadedAt=0});
 const timeout=promise=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Tiempo de espera agotado')),8000))]);
@@ -26,11 +26,22 @@ async function build(){
   let custom=new Map(),published=new Map(),knowledge=new Map(seedKnowledge.map(x=>[x.id,x])),online=true;
   try{
     const [pages,content,answers]=await timeout(Promise.all([
-      getDocs(collection(db,'customPages')),getDocs(collection(db,'sitePages')),getDocs(collection(db,'botKnowledge'))
+      getDocs(collection(db,'customPages')),getDocs(collection(db,'sitePages')),
+      getDocs(query(collection(db,'botKnowledge'),where('published','==',true)))
     ]));
     pages.forEach(d=>custom.set(d.id,d.data().title));
     content.forEach(d=>published.set(d.id,d.data().mainHtml));
     answers.forEach(d=>knowledge.set(d.id,{...d.data(),id:d.id}));
+    // A private override can hide a bundled answer without exposing its draft.
+    await timeout(Promise.all(seedKnowledge.filter(item=>!answers.docs.some(d=>d.id===item.id)).map(async item=>{
+      try{
+        const override=await getDoc(doc(db,'botKnowledge',item.id));
+        if(override.exists())knowledge.delete(item.id);
+      }catch(error){
+        if(error.code==='permission-denied')knowledge.delete(item.id);
+        else throw error;
+      }
+    })));
   }catch{online=false}
   const pages=[...publicPages.map(([id])=>sourceFor(id)),...Array.from(custom.keys(),id=>sourceFor(id,custom)).filter(Boolean)];
   const articles=(await Promise.all(pages.map(async page=>{
