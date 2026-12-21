@@ -2,7 +2,7 @@
 importScripts('./pwa-precache.js');
 const PEA_SCOPE = new URL(self.registration.scope);
 const PEA_PREFIX = 'pea-pwa-' + encodeURIComponent(PEA_SCOPE.pathname) + '-';
-const PEA_CACHE = PEA_PREFIX + 'v1';
+const PEA_CACHE = PEA_PREFIX + 'v2';
 const PEA_PUBLIC_PAGES = [
   './','recursos/','historia/','lenguaje/','matematicas/','tecnologia/','biologia/',
   'educar/','noticias/','noticia-pea/','info/','pea/','actualizacion/',
@@ -14,8 +14,8 @@ const PEA_PAGE_BY_ID = new Map(PEA_PUBLIC_PAGES.map(path => [
 ]));
 const peaSnapshotKey = id => new URL('__pea_public_cache__/' + id, PEA_SCOPE).href;
 const PEA_CORE = ['offline.html','manifest.webmanifest','pwa.js','pwa.css',
-  'pwa-icons/icon-192.png','pwa-icons/icon-512.png','pwa-icons/maskable-512.png',
-  'pwa-icons/apple-touch-icon.png'];
+  'pea-app-192.png','pea-app-512.png','pea-app-maskable-512.png',
+  'pea-app-apple-180.png'];
 
 function peaStaticUrl(url) {
   if (url.origin !== PEA_SCOPE.origin || !url.pathname.startsWith(PEA_SCOPE.pathname) || url.search) return false;
@@ -37,17 +37,32 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(PEA_CACHE);
     await cache.addAll(PEA_CORE.map(path => new Request(new URL(path, PEA_SCOPE), {cache:'reload'})));
-    const optional = [...PEA_PUBLIC_PAGES, ...self.PEA_STATIC_ASSETS];
-    // Keep a failed optional download from preventing installation.
-    for (let i=0; i<optional.length; i+=8) {
-      await Promise.allSettled(optional.slice(i,i+8).map(async path => {
-        const request = new Request(new URL(path, PEA_SCOPE), {cache:'reload',credentials:'omit'});
-        const response = await fetch(request);
-        await peaStore(cache, request, response);
-      }));
-    }
   })());
 });
+// Prepare public offline content after installation so it cannot block the install prompt.
+let peaPreparing = false;
+async function peaPrepareOffline() {
+  if (peaPreparing) return;
+  peaPreparing = true;
+  try {
+    const cache = await caches.open(PEA_CACHE);
+    const marker = new URL('__pea_offline_ready__', PEA_SCOPE).href;
+    if (await cache.match(marker)) return;
+    const optional = [...new Set([...PEA_PUBLIC_PAGES, ...self.PEA_STATIC_ASSETS])];
+    let complete = true;
+    for (let i=0; i<optional.length; i+=8) {
+      await Promise.all(optional.slice(i,i+8).map(async path => {
+        try {
+          const request = new Request(new URL(path, PEA_SCOPE), {cache:'reload',credentials:'omit'});
+          const response = await fetch(request);
+          if (!peaCacheable(response)) { complete=false; return; }
+          await peaStore(cache, request, response);
+        } catch { complete=false; }
+      }));
+    }
+    if (complete) await cache.put(marker, new Response('ready'));
+  } finally { peaPreparing=false; }
+}
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
@@ -57,6 +72,10 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('message', event => {
   if (event.data?.type === 'PEA_SKIP_WAITING') self.skipWaiting();
+  if (event.data?.type === 'PEA_PREPARE_OFFLINE') {
+    event.waitUntil(peaPrepareOffline().catch(()=>{}));
+    return;
+  }
   if (event.data?.type !== 'PEA_PUBLIC_PAGE') return;
   const {page,html,css,clear} = event.data;
   const expected = PEA_PAGE_BY_ID.get(page);

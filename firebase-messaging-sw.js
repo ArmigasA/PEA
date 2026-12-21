@@ -1,3 +1,4 @@
+/* PEA PWA v2 */
 importScripts('./pwa-cache.js');
 
 // Keep installation available if the Firebase CDN cannot be reached.
@@ -14,7 +15,7 @@ try {
   const messaging=firebase.messaging();
   messaging.onBackgroundMessage(payload=>{
     const title=payload.notification?.title||payload.data?.title||'Novedades del PEA';
-    const options={body:payload.notification?.body||payload.data?.body||'Hay una nueva comunicación del Portal Educativo Armiguense.',icon:new URL('pwa-icons/icon-192.png',self.registration.scope).href,data:{url:payload.fcmOptions?.link||payload.data?.url||'actualizacion/'}};
+    const options={body:payload.notification?.body||payload.data?.body||'Hay una nueva comunicación del Portal Educativo Armiguense.',icon:new URL('pea-app-192.png',self.registration.scope).href,data:{url:payload.fcmOptions?.link||payload.data?.url||'actualizacion/'}};
     return self.registration.showNotification(title,options);
   });
 } catch (error) {
@@ -25,7 +26,7 @@ try {
     const title=payload.notification?.title||payload.data?.title||'Novedades del PEA';
     event.waitUntil(self.registration.showNotification(title,{
       body:payload.notification?.body||payload.data?.body||'Hay una nueva comunicación del Portal Educativo Armiguense.',
-      icon:new URL('pwa-icons/icon-192.png',self.registration.scope).href,
+      icon:new URL('pea-app-192.png',self.registration.scope).href,
       data:{url:payload.fcmOptions?.link||payload.fcm_options?.link||payload.data?.url||'actualizacion/'}
     }));
   });

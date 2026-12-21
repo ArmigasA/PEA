@@ -1,4 +1,6 @@
 (() => {
+  if(window.__peaPwaStarted)return;
+  window.__peaPwaStarted=true;
   const base = new URL('./', document.baseURI);
   let installPrompt = null, requestedUpdate = false, registration = null;
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -61,8 +63,9 @@
   }
   if ('serviceWorker' in navigator && window.isSecureContext && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.addEventListener('controllerchange',()=>{if(requestedUpdate)location.reload();});
-    navigator.serviceWorker.register(new URL('firebase-messaging-sw.js',base).href,{scope:base.pathname}).then(reg=>{
+    navigator.serviceWorker.register(new URL('firebase-messaging-sw.js',base).href,{scope:base.pathname,updateViaCache:'none'}).then(reg=>{
       registration=reg; updateAvailable(reg.waiting);
+      navigator.serviceWorker.ready.then(ready=>ready.active?.postMessage({type:'PEA_PREPARE_OFFLINE'})).catch(()=>{});
       reg.addEventListener('updatefound',()=>{
         const worker=reg.installing;
         worker?.addEventListener('statechange',()=>{

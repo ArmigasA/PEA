@@ -287,7 +287,7 @@ async function enableBrowserNotifications(){
   if(!fcmVapidKey){settings.browserPush=false;$('account-action-status').textContent='Avisos internos activados. Para recibir push, falta agregar la clave Web Push de Firebase en firebase-config.js.';return}
   if(!await isSupported())throw new Error('Este navegador no admite Firebase Messaging. Los avisos internos seguirán activos.');
   const base=new URL('./',document.baseURI);
-  const registration=await navigator.serviceWorker.register(new URL('firebase-messaging-sw.js',base).href,{scope:base.pathname});const token=await getToken(getMessaging(app),{vapidKey:fcmVapidKey,serviceWorkerRegistration:registration});
+  const registration=await navigator.serviceWorker.register(new URL('firebase-messaging-sw.js',base).href,{scope:base.pathname,updateViaCache:'none'});const token=await getToken(getMessaging(app),{vapidKey:fcmVapidKey,serviceWorkerRegistration:registration});
   if(!token)throw new Error('Firebase no entregó un token de notificaciones.');const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));const id=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
   await setDoc(doc(db,'users',user.uid,'pushTokens',id),{token,updatedAt:serverTimestamp()});pushToken=token;$('copy-push-token').hidden=false;$('push-status').textContent='Token de prueba registrado en esta cuenta.';localStorage.setItem(`pea-push-token-${user.uid}`,id);settings.browserPush=true;$('account-action-status').textContent='Avisos del sitio y notificaciones del navegador activados.';
 }

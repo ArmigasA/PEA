@@ -24,11 +24,6 @@ async function showCollections(uid,heading,rankElement){
     }
   }catch{}
 }
-const publicHeading=document.getElementById('public-name');
-if(publicHeading){
-  const uid=new URLSearchParams(location.search).get('uid');
-  if(uid&&uid.length<=128)showCollections(uid,publicHeading,document.getElementById('public-rank'));
-}
 if(document.getElementById('profile-heading'))onAuthStateChanged(auth,user=>{
   if(user&&!user.isAnonymous)showCollections(user.uid,document.getElementById('profile-heading'));
 });
