@@ -1,5 +1,9 @@
 import {articles,studyReferences,studyDay,previousDay,completeDays,streakCount} from './study-data.js';
-import {auth,watchExperimental,getStudyRecords,getTodayRecord,recordStudy} from './study-store.js';
+import {auth,watchExperimental,getStudyRecords,getStudyName,getTodayRecord,recordStudy,recordAttempt} from './study-store.js';
+import {makeFlame} from './streak-flame.js';
+import {makeCalendar,statsText} from './streak-calendar.js';
+import {ActivityTimer,formatDuration} from './study-timer.js';
+import {summarizeStudy} from './study-stats.js';
 import {onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 
 const main=document.querySelector('main'),view=document.body.dataset.studyView;
@@ -30,19 +34,20 @@ function catalog(){
 async function renderStreak(userId,token){
   main.replaceChildren(el('p','Cargando tu progreso…'));
   try{
-    const records=await getStudyRecords(userId);if(token!==generation)return;
+    const [records,name]=await Promise.all([getStudyRecords(userId),getStudyName(userId)]);if(token!==generation)return;
     const days=completeDays(records),today=studyDay(),count=streakCount(days,today);
     main.replaceChildren(el('p','FUNCIONES EXPERIMENTALES · BETA','study-kicker'),el('h1','Mi racha de actividades'));
-    const hero=el('section','','study-hero');
-    hero.append(el('strong',count+' '+(count===1?'día':'días'),'study-count'),el('p',days.has(today)?'¡Racha de hoy completada!':'Lee un artículo y responde correctamente al menos dos actividades del mismo tema para completar hoy.'),link('EXPLORAR LECTURAS','lectura/'));
-    const history=el('section','','study-card');history.append(el('h2','Últimos 7 días'));
-    const list=el('div','','study-week');let day=today;
-    for(let i=0;i<7;i++,day=previousDay(day)){
-      const item=el('div','','study-day '+(days.has(day)?'done':''));
-      item.append(el('strong',days.has(day)?'✓':'—'),el('span',i===0?'Hoy':dayLabel(day)));list.append(item);
-    }
-    history.append(list,el('p','El día cambia a las 00:00 de Argentina (UTC−3). Una jornada incompleta interrumpe la racha al finalizar.','study-muted'));
-    main.append(hero,history);
+    const hero=el('section','','study-hero streak-hero');
+    const flame=makeFlame(count,{large:true,showCount:true});flame.setAttribute('role','img');flame.setAttribute('aria-hidden','false');flame.setAttribute('aria-label',count+' días de racha');
+    const cat=el('img','','streak-cat');cat.src=url('miau.png');cat.alt='Gato con lentes levantando un dedo';cat.width=236;cat.height=236;
+    const speech=el('div',days.has(today)?'Felicidades '+name+', Cada vez mas cerca de ser Albert Einstein!':'Oye '+name+', Recuerda no perder tu racha. Solo debes aprender una Lección y Pan Comido!','streak-speech');
+    hero.append(flame,cat,speech);
+    const action=el('div','','streak-hero-actions');action.append(link('EXPLORAR LECTURAS','lectura/'),el('span',days.has(today)?'✓ Hoy completado':'Hoy pendiente','study-muted'));hero.append(action);
+    const creation=auth.currentUser?.metadata?.creationTime;
+    const parsed=creation?new Date(creation):null;
+    const registered=parsed&&!Number.isNaN(parsed.getTime())?Math.min(today,studyDay(parsed)):Math.min(today,...records.map(x=>x.dayKey));
+    main.append(hero,makeCalendar(records,registered,today,articles));
+    main.append(el('p','El día cambia a las 00:00 de Argentina (UTC−3). Selecciona una fecha para consultar sus actividades.','study-muted'));
   }catch(error){if(token===generation)main.replaceChildren(el('h1','Mi racha'),el('p','No se pudo cargar el progreso. Revisa tu conexión y vuelve a intentar.'),button('REINTENTAR',()=>renderStreak(userId,token)))}
 }
 async function reading(userId,token){
@@ -58,10 +63,38 @@ async function reading(userId,token){
   }
   if(token!==generation)return;
   const feedback=el('p','','study-feedback');feedback.setAttribute('role','status');
+  const timer=new ActivityTimer();
+  let saving=false;
+  const visibility=()=>{
+    if(document.hidden)timer.pause();
+    else if(timer.active!==null&&timer.since===null)timer.start(timer.active);
+  };
+  document.addEventListener('visibilitychange',visibility);
+  const tick=setInterval(()=>{
+    for(const clock of main.querySelectorAll('[data-activity-clock]')){
+      const id=clock.dataset.activityClock;
+      clock.textContent=formatDuration((record?.metrics?.[id]?.durationMs||0)+timer.elapsed(id));
+    }
+  },250);
+  window.addEventListener('pagehide',()=>{timer.pause();clearInterval(tick);document.removeEventListener('visibilitychange',visibility)},{once:true});
   const save=async question=>{
+    if(saving)return;
+    saving=true;main.inert=true;
     feedback.textContent='Guardando…';
-    try{record=await recordStudy(userId,id,question);if(token!==generation)return;render();feedback.textContent=question?'Actividad completada.':'Lectura registrada para hoy.'}
+    try{record=await recordStudy(userId,id,question);if(token!==generation)return;render();feedback.textContent='Lectura registrada para hoy.'}
     catch(error){feedback.textContent='No se pudo guardar. Revisa la conexión y la fecha del dispositivo. '+(error.code||'')}
+    finally{saving=false;main.inert=false}
+  };
+  const attempt=async(qid,correct)=>{
+    if(saving)return;
+    const elapsed=timer.take(qid);saving=true;main.inert=true;feedback.textContent='Guardando intento…';
+    try{
+      record=await recordAttempt(userId,id,qid,correct,elapsed);
+      if(token!==generation)return;
+      render();feedback.textContent=correct?'Actividad completada.':'Todavía no. Revisa la lectura e inténtalo nuevamente.';
+    }catch(error){
+      timer.restore(qid,elapsed);feedback.textContent='No se pudo guardar el intento. Inténtalo nuevamente. '+(error.code||'');
+    }finally{saving=false;main.inert=false}
   };
   function render(){
     main.replaceChildren(el('p',article.subject+' · BETA','study-kicker'),el('h1',article.title));
@@ -70,10 +103,19 @@ async function reading(userId,token){
     if(studyReferences[id])prose.append(link('CONSULTAR CONTENIDO RELACIONADO',studyReferences[id]));
     prose.append(record?.read?el('p','✓ Lectura registrada hoy','study-success'):button('TERMINÉ DE LEER',()=>save(null)));
     main.append(prose,el('h2','Actividades del tema'),el('p','Responde correctamente al menos dos. Puedes volver a intentar una respuesta.'));
+    const summary=summarizeStudy(record?[record]:[]);
+    main.append(el('p','Progreso · '+summary.correct+' correctas · '+summary.incorrect+' incorrectas · '+formatDuration(summary.durationMs)+(summary.missingTime?' (tiempo parcial)':''),'activity-summary'));
     article.questions.forEach(([question,options,correct],i)=>{
       const qid='q'+(i+1),done=record?.completed?.includes(qid);
       const form=el('form','','study-quiz'),fieldset=el('fieldset'),legend=el('legend',(i+1)+'. '+question);
       fieldset.append(legend);fieldset.disabled=!record?.read||done;
+      const metric=record?.metrics?.[qid],meter=el('p','','activity-meter');
+      const clock=el('strong',formatDuration(metric?.durationMs||0));clock.dataset.activityClock=qid;
+      meter.append(document.createTextNode((done?'1 correcta':'0 correctas')+' · '+(metric?.incorrect||0)+' incorrectas · '),clock);
+      if(done&&!metric)meter.append(document.createTextNode(' · Tiempo anterior no registrado'));
+      fieldset.append(meter);
+      fieldset.addEventListener('focusin',()=>{if(!done&&(timer.active!==qid||timer.since===null)&&!document.hidden)timer.start(qid)});
+      fieldset.addEventListener('focusout',event=>{if(timer.active===qid&&!fieldset.contains(event.relatedTarget))timer.pause()});
       options.forEach((option,j)=>{
         const label=el('label','','study-option'),radio=el('input');radio.type='radio';radio.name=qid;radio.value=String(j);radio.required=true;
         label.append(radio,document.createTextNode(option));fieldset.append(label);
@@ -83,8 +125,7 @@ async function reading(userId,token){
       form.addEventListener('submit',event=>{
         event.preventDefault();const chosen=new FormData(form).get(qid);
         if(chosen===null)return;
-        if(Number(chosen)!==correct){feedback.textContent='Todavía no. Revisa la lectura e inténtalo nuevamente.';return}
-        fieldset.disabled=true;void save(qid).finally(()=>{fieldset.disabled=false});
+        void attempt(qid,Number(chosen)===correct);
       });
       main.append(form);
     });

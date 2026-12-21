@@ -136,7 +136,7 @@ service cloud.firestore {
           let localTime = request.time - duration.value(3, 'h');
           let today = localTime.year() * 10000 + localTime.month() * 100 + localTime.day();
           let data = request.resource.data;
-          return data.keys().hasOnly(['dayKey','articleId','read','completed','updatedAt'])
+          return data.keys().hasOnly(['dayKey','articleId','read','completed','metrics','updatedAt'])
             && data.dayKey is int && data.dayKey == today
             && data.articleId in ['primeros-pueblos','heise','reino-alkari','revolucion','lengua','matematicas','tecnologia','naturales']
             && recordId == string(today) + '_' + data.articleId
@@ -144,14 +144,42 @@ service cloud.firestore {
             && data.completed.size() <= 3
             && data.completed.toSet().size() == data.completed.size()
             && data.completed.hasOnly(['q1','q2','q3'])
+            && validStudyMetrics(data.get('metrics', {}), data.completed)
             && (data.completed.size() == 0 || data.read == true)
             && data.updatedAt == request.time;
+        }
+        function validMetric(metrics, key, completed) {
+          let item = metrics.get(key, {});
+          return !(key in metrics) || (item is map
+            && item.keys().hasOnly(['correct','incorrect','durationMs'])
+            && item.correct is int && item.correct == (key in completed ? 1 : 0)
+            && item.incorrect is int && item.incorrect >= 0 && item.incorrect <= 1000
+            && item.durationMs is int && item.durationMs >= 0 && item.durationMs <= 86400000);
+        }
+        function validStudyMetrics(metrics, completed) {
+          return metrics is map && metrics.keys().hasOnly(['q1','q2','q3'])
+            && validMetric(metrics, 'q1', completed)
+            && validMetric(metrics, 'q2', completed)
+            && validMetric(metrics, 'q3', completed);
+        }
+        function metricPreserved(old, next, key) {
+          return !(key in old) || (key in next
+            && next[key].correct >= old[key].correct
+            && next[key].incorrect >= old[key].incorrect
+            && next[key].durationMs >= old[key].durationMs);
+        }
+        function metricsPreserved() {
+          let old = resource.data.get('metrics', {});
+          let next = request.resource.data.get('metrics', {});
+          return metricPreserved(old, next, 'q1') && metricPreserved(old, next, 'q2')
+            && metricPreserved(old, next, 'q3');
         }
         allow read: if request.auth != null && request.auth.uid == userId;
         allow create: if studyEnabled() && validStudyRecord();
         allow update: if studyEnabled() && validStudyRecord()
           && (!resource.data.read || request.resource.data.read)
-          && request.resource.data.completed.hasAll(resource.data.completed);
+          && request.resource.data.completed.hasAll(resource.data.completed)
+          && metricsPreserved();
         allow delete: if request.auth != null && request.auth.uid == userId;
       }
     }
