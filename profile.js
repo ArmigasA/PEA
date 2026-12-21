@@ -100,7 +100,7 @@ function fill(){
   if(profile.avatarURL){$('avatar-preview').src=profile.avatarURL;$('avatar-preview').hidden=false;$('avatar-initial').hidden=true;const header=$('header-avatar');if(header){header.src=profile.avatarURL;header.hidden=false;$('profile-initial').hidden=true}}
   if(profile.bannerURL)$('profile-cover').style.backgroundImage=`linear-gradient(90deg,#102b40aa,#102b4044),url("${profile.bannerURL}")`;
   $('theme-setting').value=settings.theme||'system';$('font-setting').value=settings.font||'sans';
-  $('notifications-setting').checked=Boolean(settings.notifications);$('link-check-setting').checked=Boolean(settings.linkCheck);
+    $('notifications-setting').checked=Boolean(settings.notifications);$('link-check-setting').checked=true;$('link-check-setting').disabled=true;
   $('language-select').value=settings.language||localStorage.getItem('pea-language')||'es';document.dispatchEvent(new CustomEvent('pea-language-change',{detail:{language:$('language-select').value}}));
   $('colorblind-toggle').setAttribute('aria-pressed',String(Boolean(settings.colorblind)));
   $('vision-toggle').setAttribute('aria-pressed',String(Boolean(settings.vision)));
@@ -271,7 +271,7 @@ $('avatar-file')?.addEventListener('change',()=>uploadImage('avatar-file','avata
 $('banner-file')?.addEventListener('change',()=>uploadImage('banner-file','banner'));
 async function saveSettings(){
   settings.theme=$('theme-setting').value;settings.font=$('font-setting').value;
-  settings.notifications=$('notifications-setting').checked;settings.linkCheck=$('link-check-setting').checked;
+    settings.notifications=$('notifications-setting').checked;settings.linkCheck=true;
   applySettings();
   try{await saveUserSettings(user.uid,settings);try{localStorage.setItem(`pea-settings-cache-${user.uid}`,JSON.stringify(settings))}catch{}$('account-action-status').textContent='Preferencias guardadas.';document.dispatchEvent(new CustomEvent('pea-notifications-updated',{detail:{settings}}))}
   catch(error){$('account-action-status').textContent=`No se guardó la configuración. Código: ${error.code||'error'}`}
@@ -286,7 +286,8 @@ async function enableBrowserNotifications(){
   const permission=await Notification.requestPermission();if(permission!=='granted'){settings.browserPush=false;$('account-action-status').textContent='Los avisos internos quedan activados. No se concedió permiso para notificaciones del navegador.';return}
   if(!fcmVapidKey){settings.browserPush=false;$('account-action-status').textContent='Avisos internos activados. Para recibir push, falta agregar la clave Web Push de Firebase en firebase-config.js.';return}
   if(!await isSupported())throw new Error('Este navegador no admite Firebase Messaging. Los avisos internos seguirán activos.');
-  const registration=await navigator.serviceWorker.register('./firebase-messaging-sw.js');const token=await getToken(getMessaging(app),{vapidKey:fcmVapidKey,serviceWorkerRegistration:registration});
+  const base=new URL('./',document.baseURI);
+  const registration=await navigator.serviceWorker.register(new URL('firebase-messaging-sw.js',base).href,{scope:base.pathname});const token=await getToken(getMessaging(app),{vapidKey:fcmVapidKey,serviceWorkerRegistration:registration});
   if(!token)throw new Error('Firebase no entregó un token de notificaciones.');const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));const id=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
   await setDoc(doc(db,'users',user.uid,'pushTokens',id),{token,updatedAt:serverTimestamp()});pushToken=token;$('copy-push-token').hidden=false;$('push-status').textContent='Token de prueba registrado en esta cuenta.';localStorage.setItem(`pea-push-token-${user.uid}`,id);settings.browserPush=true;$('account-action-status').textContent='Avisos del sitio y notificaciones del navegador activados.';
 }

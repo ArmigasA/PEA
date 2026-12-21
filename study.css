@@ -92,3 +92,34 @@ body[data-study-view] main>.study-action{margin:.4rem}
   .streak-flame *,.streak-speech{animation:none!important;transition:none!important}
 }
 .epilepsy-safe .streak-flame *,.epilepsy-safe .streak-speech,.effects-static .streak-flame *,.effects-static .streak-speech{animation:none!important;transition:none!important}
+
+/* Contraste constante sobre cualquier tema y movimiento suave del contorno. */
+.fire-number,.fire-crimson .fire-number,.fire-violet .fire-number,.fire-rainbow .fire-number{
+  left:50%;right:auto;bottom:17%;transform:translateX(-50%);min-width:1.45em;
+  padding:.14em .28em;border-radius:1em;background:#172334;color:#fff;
+  text-shadow:none;box-shadow:0 1px 3px #0008;font-variant-numeric:tabular-nums
+}
+.streak-flame svg{transform-origin:50% 91%;animation:flame-sway 2.8s ease-in-out infinite}
+.fire-rainbow svg{animation:streak-rainbow 9s linear infinite,flame-sway 2.8s ease-in-out infinite}
+@keyframes flame-sway{0%,100%{transform:rotate(-2deg) scale(1,1)}50%{transform:rotate(2deg) scale(.98,1.035)}}
+.streak-cat-button{border:0;background:transparent;padding:.25rem;cursor:pointer;border-radius:1rem;display:grid;place-items:center}
+.streak-cat-button:focus-visible{outline:3px solid #1688bc;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.streak-flame svg{animation:none!important}}
+.epilepsy-safe .streak-flame svg,.effects-static .streak-flame svg{animation:none!important}
+
+.theme-dark .study-hero,.theme-dark .study-card,.theme-dark .study-prose,.theme-dark .study-quiz fieldset{
+  background:#202c37;color:#edf3f7;border-color:#465968
+}
+.theme-dark .study-muted{color:#c0d0dc}
+.theme-dark .study-option{background:#2b3b48;color:#edf3f7}
+.theme-dark .study-success{color:#9ce5ba}
+.console .study-hero,.console .study-card,.console .study-prose,.console .study-quiz fieldset{
+  background:#000;color:#42f76b;border-color:#14752a
+}
+.console .streak-speech{background:#000;color:#42f76b;border-color:#14752a}
+.console .streak-speech:before{background:#000;border-color:#14752a}
+.kawaii .streak-speech{background:#fff8fc;color:#513044;border-color:#d499bc}
+.kawaii .streak-speech:before{background:#fff8fc;border-color:#d499bc}
+.speech-refresh{animation:streak-bubble-in .35s ease-out both}
+@media(prefers-reduced-motion:reduce){.speech-refresh{animation:none}}
+.epilepsy-safe .speech-refresh,.effects-static .speech-refresh{animation:none}

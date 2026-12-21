@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="libro.png">
   <title>SYSTEM · Portal Educativo Armiguense</title>
   <link rel="stylesheet" href="styles.css">
-</head>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="pwa-icons/apple-touch-icon.png"><link rel="stylesheet" href="pwa.css"><script src="pwa.js" defer></script></head>
 <body class="system-page">
   <header class="header">
     <div class="head-inner">
@@ -37,7 +37,7 @@
 <button type="button" data-system-panel="reports" aria-selected="false">REPORTES</button>
 <button type="button" data-system-panel="votes" aria-selected="false">VOTACIONES</button>
 <button type="button" data-system-panel="notifications" aria-selected="false">NOTIFICACIONES</button>
-<button type="button" data-system-panel="editor" aria-selected="false">EDITOR</button>
+<button type="button" data-system-panel="editor" aria-selected="false">EDITOR</button><button type="button" data-system-panel="test" aria-selected="false" title="Pruebas de interfaz">T</button>
 <button type="button" data-system-panel="security" aria-selected="false">SEGURIDAD</button><button type="button" data-system-panel="bot" aria-selected="false">BOT</button></nav>
 
       <section class="system-panel" id="system-votes" hidden>
@@ -74,8 +74,8 @@
         <div class="system-history-tools"><label>Versiones publicadas<select id="history-select" disabled><option value="">Abre una página para cargar su historial</option></select></label><button id="load-version" type="button" disabled>CARGAR VERSIÓN EN EL EDITOR</button><span id="draft-status" role="status">Los borradores se guardan en este navegador mientras editas.</span></div>
         <div class="system-toolbar" role="toolbar" aria-label="Formato del editor">
 <button type="button" data-command="undo" aria-label="Deshacer">↩</button><button type="button" data-command="redo" aria-label="Rehacer">↪</button>
-<button type="button" data-command="bold" aria-label="Negrita"><b>B</b></button><button type="button" data-command="italic" aria-label="Cursiva"><i>I</i></button><button type="button" data-command="underline" aria-label="Subrayado"><u>U</u></button><button type="button" data-command="insertUnorderedList">LISTA</button>
-</div><div id="editor-insert-tools" class="system-insert-tools"><button type="button" data-insert-group="0" aria-expanded="false">ELEMENTOS</button><button type="button" data-insert-group="1" aria-expanded="false">EDUCAR</button><button type="button" data-insert-group="2" aria-expanded="false">EXTRAS</button></div>
+<button type="button" data-command="bold" aria-label="Negrita"><b>B</b></button><button type="button" data-command="italic" aria-label="Cursiva"><i>I</i></button><button type="button" data-command="underline" aria-label="Subrayado"><u>U</u></button><button type="button" data-command="insertUnorderedList">LISTA</button><button type="button" data-command="removeFormat" title="Quitar formato del texto seleccionado">QUITAR FORMATO</button>
+<div id="editor-insert-tools" class="system-insert-tools"><button type="button" data-insert-group="0" aria-expanded="false">ELEMENTOS</button><button type="button" data-insert-group="1" aria-expanded="false">EDUCAR</button><button type="button" data-insert-group="2" aria-expanded="false">EXTRAS</button></div></div>
 <label class="system-upload" hidden>AÑADIR IMAGEN<input id="editor-image" type="file" accept="image/png,image/jpeg,image/webp"></label>
 <div id="visual-editor" class="visual-editor" contenteditable="true" aria-label="Contenido editable" spellcheck="true"></div>
         <textarea id="code-editor" class="code-editor" spellcheck="false" aria-label="Editor HTML" hidden></textarea>

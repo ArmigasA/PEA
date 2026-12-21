@@ -1,8 +1,15 @@
 import { db } from './firebase-config.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {normalizeEditorBlocks} from './editor-format.js';
 
 const page = document.body.dataset.cmsPage;
 const main = document.querySelector('main');
+function savePublicOfflineCopy(message) {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  navigator.serviceWorker.ready.then(registration => {
+    (navigator.serviceWorker.controller || registration.active)?.postMessage({type:'PEA_PUBLIC_PAGE',page,...message});
+  }).catch(()=>{});
+}
 
 function clean(html) {
   const parsed = new DOMParser().parseFromString(`<main>${html}</main>`, 'text/html');
@@ -25,7 +32,7 @@ function clean(html) {
     const src = node.tagName === 'IMG' ? node.getAttribute('src') || '' : '';
     if (src.startsWith('data:') && !/^data:image\/(png|jpeg|webp);base64,/i.test(src)) node.remove();
   });
-  return parsed.body.querySelector('main').innerHTML;
+  return normalizeEditorBlocks(parsed.body.querySelector('main')).innerHTML;
 }
 
 function safeCss(css) {
@@ -50,7 +57,10 @@ if (page && main) {
     if (snapshot.exists()) {
       const data = snapshot.data();
       if (typeof data.mainHtml === 'string' && data.mainHtml.length <= 650000) {
-        main.innerHTML = clean(data.mainHtml);
+        const publicHtml = clean(data.mainHtml);
+        main.innerHTML = publicHtml;
+        const css = safeCss(data.customCss || '');
+        savePublicOfflineCopy({html:publicHtml,css:css.includes('<')?'':css});
         if (requiredUpdate) {
           const outdated = main.querySelector('#update-1-30a');
           if (outdated) outdated.replaceWith(requiredUpdate);
@@ -73,7 +83,7 @@ if (page && main) {
           document.head.append(style);
         }
       }
-    }
+    } else if (!snapshot.metadata.fromCache) savePublicOfflineCopy({clear:true});
   } catch (error) {
     console.warn('SYSTEM page override could not load', error.code || error.message);
   }

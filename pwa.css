@@ -1,0 +1,17 @@
+.pea-install-button{display:inline-flex;align-items:center;gap:.45rem;min-height:38px;padding:.45rem .8rem;border:1px solid #6e9cb2;border-radius:8px;background:#e8f4fa;color:#174d69;font:700 .78rem/1.2 system-ui,sans-serif;cursor:pointer}
+.pea-install-button:hover{background:#d5eaf5}
+.pea-pwa-dialog{width:min(92vw,460px);max-height:90dvh;overflow:auto;padding:24px;border:1px solid #a9c6d6;border-radius:17px;background:#f7fbfd;color:#193449;box-shadow:0 18px 60px #102b4066;font:16px/1.55 system-ui,sans-serif}
+.pea-pwa-dialog::backdrop{background:#102536a8}
+.pea-pwa-dialog h2{margin:0 0 .6rem;font-size:1.5rem}
+.pea-pwa-dialog ol{padding-left:1.4rem}
+.pea-pwa-actions,.pea-offline-links{display:flex;gap:.6rem;flex-wrap:wrap}
+.pea-pwa-actions button,.pea-offline-links :is(button,a){display:inline-flex;align-items:center;justify-content:center;padding:.65rem .9rem;min-height:42px;border:1px solid #236784;border-radius:8px;background:#176582;color:white;font:700 .82rem/1.2 system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.pea-pwa-actions button[data-close]{background:#e8f2f7;color:#24485e}
+.pea-offline-notice{position:relative;z-index:2;padding:.65rem 1rem;background:#fff0cb;color:#61420e;text-align:center;font:600 .88rem/1.4 system-ui,sans-serif}
+.pea-update-notice{position:fixed;z-index:1000;bottom:1rem;left:1rem;max-width:calc(100% - 2rem);padding:12px 15px;border-radius:10px;background:#16384d;color:white;box-shadow:0 6px 20px #102b4055;font:600 .9rem/1.4 system-ui,sans-serif}
+.pea-update-notice button{margin-left:.6rem;border:1px solid #a4ccdf;border-radius:6px;padding:.4rem .6rem;background:#e8f4fa;color:#174d69;font-weight:700}
+.pea-offline-page{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#e7f2fa;color:#193449;font:16px/1.6 system-ui,sans-serif}
+.pea-offline-card{box-sizing:border-box;width:min(100%,560px);padding:clamp(22px,5vw,42px);border:1px solid #bad2e0;border-radius:18px;background:white;box-shadow:0 12px 36px #17344a18}
+.pea-offline-card h1{margin:.3rem 0;font-size:clamp(2rem,6vw,3rem);line-height:1.1}
+.pea-pwa-kicker{font-size:.75rem;font-weight:800;letter-spacing:.1em;color:#28617d}
+.pea-offline-links{margin-top:1rem}

@@ -39,9 +39,30 @@ async function renderStreak(userId,token){
     main.replaceChildren(el('p','FUNCIONES EXPERIMENTALES · BETA','study-kicker'),el('h1','Mi racha de actividades'));
     const hero=el('section','','study-hero streak-hero');
     const flame=makeFlame(count,{large:true,showCount:true});flame.setAttribute('role','img');flame.setAttribute('aria-hidden','false');flame.setAttribute('aria-label',count+' días de racha');
-    const cat=el('img','','streak-cat');cat.src=url('miau.png');cat.alt='Gato con lentes levantando un dedo';cat.width=236;cat.height=236;
+    const cat=el('img','','streak-cat');cat.src=url('miau.png');cat.alt='';cat.width=236;cat.height=236;
+    const catButton=el('button','','streak-cat-button');catButton.type='button';catButton.setAttribute('aria-label','Mostrar otro consejo del gato');catButton.append(cat);
     const speech=el('div',days.has(today)?'Felicidades '+name+', Cada vez mas cerca de ser Albert Einstein!':'Oye '+name+', Recuerda no perder tu racha. Solo debes aprender una Lección y Pan Comido!','streak-speech');
-    hero.append(flame,cat,speech);
+    speech.setAttribute('aria-live','polite');
+    const completed=days.has(today);
+    const phrases=completed?[
+      '¡Racha cumplida, '+name+'!','¡Muy bien, '+name+'! Hoy aprendiste algo nuevo.',
+      '¡Excelente, '+name+'! Sigue así.','¡Misión del día cumplida, '+name+'!',
+      '¡Qué buen trabajo, '+name+'!','¡Un paso más hacia Einstein, '+name+'!',
+      '¡Hoy también lo lograste, '+name+'!','¡Tu constancia merece un aplauso, '+name+'!',
+      '¡Gran lección, '+name+'!','¡Racha a salvo, '+name+'! Nos vemos mañana.'
+    ]:[
+      name+', ¡una lección y listo!','¡Vamos, '+name+'! Tú puedes.',
+      '¡Un pequeño paso, '+name+'!','¡Tu racha te espera, '+name+'!',
+      name+', ¡aprendamos algo hoy!','¡Dos actividades y a celebrar, '+name+'!',
+      '¡Ánimo, '+name+'!','Una lección puede sorprenderte, '+name+'.',
+      '¡Pan comido, '+name+'!','¡No dejes escapar tu racha, '+name+'!'
+    ];
+    let phraseIndex=-1;
+    catButton.addEventListener('click',()=>{
+      phraseIndex=(phraseIndex+1)%phrases.length;speech.textContent=phrases[phraseIndex];
+      speech.classList.remove('speech-refresh');void speech.offsetWidth;speech.classList.add('speech-refresh');
+    });
+    hero.append(flame,catButton,speech);
     const action=el('div','','streak-hero-actions');action.append(link('EXPLORAR LECTURAS','lectura/'),el('span',days.has(today)?'✓ Hoy completado':'Hoy pendiente','study-muted'));hero.append(action);
     const creation=auth.currentUser?.metadata?.creationTime;
     const parsed=creation?new Date(creation):null;

@@ -415,7 +415,7 @@ service cloud.firestore {
       allow create, update: if isDevelopmentTeam()
         && request.resource.data.keys().hasOnly(['url','updatedAt'])
         && request.resource.data.url is string && request.resource.data.url.size() <= 2048
-        && request.resource.data.url.matches('^https://.+')
+          && request.resource.data.url.matches('^(https://.+|mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,})$')
         && request.resource.data.updatedAt == request.time;
       allow delete: if isDevelopmentTeam();
     }

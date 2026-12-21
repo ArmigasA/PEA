@@ -3,6 +3,8 @@ import {onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/13.4.0/fire
 import {collection,doc,getDoc,getDocs,query,where,limit,writeBatch,serverTimestamp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import {loadCatalog,loadCollection,tiers} from './collectibles.js';
 import {isAuthorizedDeveloper,OWNER_UID} from './developer-access.js';
+import {insertEditorBlock} from './editor-format.js';
+import {canonicalLink} from './svl-utils.js';
 
 const $=id=>document.getElementById(id);
 let allowed=false, catalog=new Map(), savedRange=null;
@@ -166,14 +168,14 @@ function installBuilder(){
       else{node=el('details','','learning-activity');node.append(el('summary',name),el('p',description))}
       if(!editor.hidden){
         editor.focus();const selection=getSelection();
-        if(savedRange&&editor.contains(savedRange.commonAncestorContainer)){selection.removeAllRanges();selection.addRange(savedRange);savedRange.deleteContents();savedRange.insertNode(node)}
-        else editor.append(node);
+          if(savedRange&&editor.contains(savedRange.commonAncestorContainer)){selection.removeAllRanges();selection.addRange(savedRange);insertEditorBlock(editor,savedRange,node)}
+          else editor.append(node);
         editor.dispatchEvent(new Event('input',{bubbles:true}));
       }else{code.setRangeText(node.outerHTML,code.selectionStart,code.selectionEnd,'end');code.dispatchEvent(new Event('input',{bubbles:true}))}
       status(msg,'Elemento insertado en el borrador.');
     }catch(error){status(msg,error.message||'No se pudo crear el elemento.')}
   }),msg);
-  tools?.insertAdjacentElement('afterend',p);
+  tools?.closest('.system-toolbar')?.insertAdjacentElement('afterend',p);
 }
 
 function installLinks(){
@@ -189,8 +191,8 @@ function installLinks(){
     if(!allowed)return;
     try{
       const parsed=new URL(url.value);
-      if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.origin===location.origin)throw Error('Usa una URL HTTPS externa sin credenciales.');
-      const normalized=parsed.origin+parsed.pathname+parsed.search;
+        const normalized=canonicalLink(url.value);
+        if(!normalized||!['https:','mailto:'].includes(parsed.protocol)||parsed.origin===location.origin)throw Error('Usa una URL HTTPS externa o un correo válido.');
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(normalized));
       const id=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
       const batch=writeBatch(db);batch.set(doc(db,'verifiedLinks',id),{url:normalized,updatedAt:serverTimestamp()});audit(batch,'verify_link');await batch.commit();

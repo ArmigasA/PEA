@@ -4,6 +4,8 @@ import { getToken as getAppCheckToken } from 'https://www.gstatic.com/firebasejs
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 import {isAuthorizedDeveloper,OWNER_UID} from './developer-access.js';
+import {normalizeEditorBlocks} from './editor-format.js';
+import './system-test.js';
 
 const DEV_UID = 'Jj7pIHpuqBNzaRT5i9FSoqRWTnD3';
 const STANDARD_RANKS = ['Usuario','Estudiante','Profesor','Adulto'];
@@ -32,7 +34,7 @@ function announce(id, message, error = false) {
 
 function showPanel(name) {
   panels.forEach(button => button.setAttribute('aria-selected', String(button.dataset.systemPanel === name)));
-  ['users', 'reports', 'votes', 'notifications', 'editor', 'security', 'bot'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
+  ['users', 'reports', 'votes', 'notifications', 'editor', 'test', 'security', 'bot'].forEach(id => { $(`system-${id}`).hidden = id !== name; });
 }
 
 function lock(message) {
@@ -365,6 +367,43 @@ const editor = $('visual-editor');
 const editorHtml = () => codeMode ? $('code-editor').value : editor.innerHTML;
 const draftKey = id => `pea-system-draft-${id}`;
 
+// Insert new releases with the same structure used by the update register.
+const versionButton = document.createElement('button');
+versionButton.type = 'button'; versionButton.className = 'secondary-system-button';
+versionButton.textContent = 'NUEVA VERSIÓN';
+$('editor-insert-tools').after(versionButton);
+versionButton.addEventListener('click', () => {
+  if (!authorized || currentPage !== 'actualizacion') {
+    announce('editor-status', 'Abre primero la página U. Actualización para crear una versión.', true); return;
+  }
+  const dialog = document.createElement('dialog');
+  dialog.className = 'version-dialog';
+  const form = document.createElement('form'); form.method = 'dialog';
+  const heading = document.createElement('h2'); heading.textContent = 'Nueva versión';
+  const titleLabel = document.createElement('label'); titleLabel.textContent = 'Título de la versión';
+  const title = document.createElement('input'); title.required = true; title.maxLength = 120; title.placeholder = 'Versión 1.31 Alpha'; titleLabel.append(title);
+  const textLabel = document.createElement('label'); textLabel.textContent = 'Contenido';
+  const body = document.createElement('textarea'); body.required = true; body.rows = 9; body.maxLength = 30000; textLabel.append(body);
+  const add = document.createElement('button'); add.type = 'submit'; add.textContent = 'AGREGAR AL BORRADOR';
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'CANCELAR';
+  cancel.addEventListener('click', () => dialog.close());
+  form.append(heading,titleLabel,textLabel,add,cancel); dialog.append(form); document.body.append(dialog);
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const card = document.createElement('details'); card.className = 'update-card update-card-current'; card.open = true;
+    const summary = document.createElement('summary'), name = document.createElement('strong');
+    name.textContent = title.value.trim(); summary.append(name); card.append(summary);
+    const content = document.createElement('div'); content.className = 'update-body';
+    body.value.trim().split(/\n\s*\n/).forEach(text => {const p=document.createElement('p');p.textContent=text;content.append(p);});
+    card.append(content);
+    if (codeMode) {const code=$('code-editor');code.value=card.outerHTML+'\n'+code.value;code.dispatchEvent(new Event('input'));}
+    else {editor.prepend(card);editor.dispatchEvent(new Event('input'));}
+    dialog.close();
+  });
+  dialog.showModal(); title.focus();
+});
+
 function sanitizeHtml(source) {
   const parsed = new DOMParser().parseFromString(`<main>${source}</main>`, 'text/html');
   const allowed = new Set('MAIN SECTION ARTICLE DIV P SPAN STRONG B EM I U H1 H2 H3 H4 UL OL LI BLOCKQUOTE HR BR A BUTTON IMG FIGURE FIGCAPTION TABLE THEAD TBODY TR TH TD DETAILS SUMMARY'.split(' '));
@@ -382,7 +421,7 @@ function sanitizeHtml(source) {
     if (node.tagName === 'A' && node.target === '_blank') node.rel = 'noopener noreferrer';
     if (node.tagName === 'IMG' && node.getAttribute('src')?.startsWith('data:') && !/^data:image\/(png|jpeg|webp);base64,/i.test(node.getAttribute('src'))) node.remove();
   });
-  return parsed.body.querySelector('main').innerHTML;
+  return normalizeEditorBlocks(parsed.body.querySelector('main')).innerHTML;
 }
 
 function sanitizeCss(source, pageId) {
@@ -497,10 +536,13 @@ $('editor-code-mode').addEventListener('click', () => {
   $('code-editor').value = editor.innerHTML; codeMode = true; editor.hidden = true; $('code-editor').hidden = false;
   $('editor-code-mode').setAttribute('aria-pressed', 'true'); $('editor-visual-mode').setAttribute('aria-pressed', 'false');
 });
-document.querySelectorAll('[data-command]').forEach(button => button.addEventListener('click', () => {
+document.querySelectorAll('[data-command]').forEach(button => {
+  button.addEventListener('mousedown', event => event.preventDefault());
+  button.addEventListener('click', () => {
   if (!authorized || codeMode) return;
   editor.focus(); document.execCommand(button.dataset.command, false, button.dataset.value || null); saveDraft();
-}));
+  });
+});
 $('editor-image').addEventListener('change', () => {
   const file = $('editor-image').files[0]; if (!file || !authorized) return;
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 160000) { announce('editor-status', 'Usa una imagen PNG, JPEG o WebP de hasta 160 KB.', true); return; }
